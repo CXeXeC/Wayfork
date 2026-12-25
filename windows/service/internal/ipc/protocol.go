@@ -39,6 +39,7 @@ const (
 	MethodGetBlockList       = "getBlockList"
 	MethodUpdateBlockList    = "updateBlockList"
 	MethodSetCustomBlockList = "setCustomBlockList"
+	MethodSetBlockListDaily  = "setBlockListDaily"
 )
 
 // Events the service pushes (the macOS WayforkClientXPC methods, plus the hello).
@@ -110,6 +111,9 @@ type Handler interface {
 	UpdateBlockList(ctx context.Context) core.BlockListUpdateResult
 	// SetCustomBlockList checks, compiles and uses a list the app loaded.
 	SetCustomBlockList(ctx context.Context, list core.CustomBlockList) core.BlockListUpdateResult
+	// SetBlockListDaily turns the daily update on or off and answers the list in use, after
+	// an update if one was due.
+	SetBlockListDaily(ctx context.Context, daily core.BlockListDaily) core.BlockListUpdateResult
 	// Subscribe registers the connection's sink for pushes until Unsubscribe.
 	Subscribe(ctx context.Context, sink Sink) core.ApplyResult
 	Unsubscribe(sink Sink)

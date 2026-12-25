@@ -130,6 +130,14 @@ final class FakeServiceConnection {
           'error': ?service.blockListError,
           'status': service.blockList,
         };
+      case 'setBlockListDaily':
+        final params = message['params']! as Map<String, Object?>;
+        service.blockListDaily.add(params['enabled']! as bool);
+        result = {
+          'changed': false,
+          'error': ?service.blockListDailyError,
+          'status': service.blockList,
+        };
       default:
         _write({'id': id, 'error': 'unknown method $method'});
         return;
@@ -192,6 +200,10 @@ final class FakeService {
   Map<String, Object?> blockList = {'available': false};
   String? blockListError;
   int blockListUpdates = 0;
+
+  /// What `setBlockListDaily` was told, and why the update it ran failed.
+  final blockListDaily = <bool>[];
+  String? blockListDailyError;
 
   /// Tunnel ids `reconnect` accepts.
   final knownTunnelIDs = <String>{'a'};

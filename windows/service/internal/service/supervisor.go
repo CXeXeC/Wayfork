@@ -66,6 +66,7 @@ func (s *Supervisor) Bootstrap(ctx context.Context) {
 		s.hub.Log(core.LogLevelWarning, "startup cleanup: "+err.Error())
 	}
 	s.updateStatus(func(status *core.RuntimeStatus) { *status = core.StoppedStatus() })
+	go s.blockLists.KeepUpdated(ctx)
 	s.hub.Log(core.LogLevelInfo, fmt.Sprintf("service %s ready (%s)", s.env.Version, s.env.InstallDir))
 	if s.env.DevMode {
 		s.hub.Log(core.LogLevelWarning, "developer mode: binaries and clients are not trust-checked")

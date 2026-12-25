@@ -1278,33 +1278,49 @@ Design in [02-ux.md](02-ux.md) § Variant C, [01-data-model.md](01-data-model.md
   `scripts/fetch-win-bins.ps1` from the same pinned URL and shipped by the MSI next to
   `sing-box.exe`; the service derives the path from its own image location. The counter
   reads the sing-box stdout the service already relays; the same `info` caveat.
-- **Block list updates (WM15)**: Windows only so far. The *Blocking* section gains
-  *Update the list daily* (`settings.blockList.autoUpdate`, omitted while on), *List to
-  use* and *Update now* with the time of the last check; the hint reads `updated <date>`
-  once a list was downloaded. Two pipe requests without params, `getBlockList` and
-  `updateBlockList`: the service downloads from a fixed `https://` URL compiled into it, so
-  a client cannot choose the source, and refuses a redirect away from https. An update is
-  not pinned by hash; it relies on TLS plus checks of size, format, version and the entry
-  count from the header, then `sing-box rule-set compile` and an atomic rename. The list in
-  use is `run\block-ads.srs` with its `block-ads.json` sidecar, seeded from the installed
-  one, which also wins when an upgrade brings a newer version. The sidecar is removed before
-  a swap and written after it: a crash in between leaves a list without one, and the
-  installed list replaces that. Plans still name the installed path; the service points the
-  checked config at its copy, and sing-box's file watcher picks up a replacement without a
-  restart. The app schedules the check: an hourly timer, due 24 h after the last successful
-  one.
+- **Block list updates (WM15)**: Windows only so far. The *Blocking* section gains *Update
+  the list daily* (`settings.blockList.autoUpdate`, omitted while on), *List to use* and
+  *Update now* with the time of the last check; the hint reads `updated <date>` once a
+  list was downloaded. Pipe requests: `getBlockList`, `updateBlockList` and
+  `setBlockListDaily {enabled}`. The service downloads from a fixed `https://` URL
+  compiled into it, so a client cannot choose the source, and refuses a redirect away from
+  https. An update is not pinned by hash; it relies on TLS plus checks of size, format,
+  version and the entry count from the header, then `sing-box rule-set compile` and an
+  atomic rename. The list in use is `run\block-ads.srs` with its `block-ads.json` sidecar,
+  seeded from the installed one, which also wins when an upgrade brings a newer version.
+  The sidecar is removed before a swap and written after it: a crash in between leaves a
+  list without one, and the installed list replaces that. Plans still name the installed
+  path; the service points the checked config at its copy, and sing-box's file watcher
+  picks up a replacement without a restart.
+- **Daily update (WM15)**: the service's own job, so it needs neither the window nor the
+  app. It looks at its start and every hour whether the last successful check is 24 h old;
+  a failed attempt is retried within the hour and logged once per reason. The app only
+  says whether it may: `setBlockListDaily` with blocking and *Update the list daily* both
+  on, sent when the app connects and when a switch changes. The service keeps that as an
+  empty file, `run\block-ads.daily`, and so goes on after a reboot, while Off and after
+  *Quit Wayfork*, which leaves the switches as they are. The request answers after an
+  update that was due, so the page shows the result; an app that quits meanwhile does not
+  end it.
 - **Own block list (WM15)**: `settings.blockList.customSource` (omitted when unset) is an
   `https://` address or a file path. The app loads it with the user's rights (60 s, 32 MB,
   redirects on https only; files also as UTF-16; anything but text is refused) and sends
-  `setCustomBlockList {source, text}`; the `LocalSystem` service never opens an address or
-  a path a client chose. Formats are recognised per line: `example.com`, `*.example.com`
-  and `||example.com^` block the subtree, hosts lines (`0.0.0.0 example.com`) the exact
-  host, `@@` rules become an inverted rule. Single labels, IP addresses, paths and rules
-  with modifiers other than `$important` are skipped and counted. At most 1,000,000
-  entries: compiling 866,000 takes about 7 s and 825 MB, and sing-box then holds them in
-  some 15 MB (Linux, 1.14.9). A file is read when it is chosen and on *Read file again*,
-  never by the daily check. The sidecar keeps the source and a digest; an upgrade does not
-  replace an own list, and going back to the standard one starts from the installed file.
+  `setCustomBlockList {source, text}`. Afterwards the daily update of the `LocalSystem`
+  service loads an address itself, and only the one in the sidecar, which came in that
+  way; it never opens a path. It refuses user names in the address, single-label and local
+  names (`.local`, `.lan`, `.home.arpa` …) and, when it connects, every IP address that is
+  not public, for each redirect too, and uses no proxy. While On the resolver answers
+  fake-ip addresses, so a name that leads into the local network is not recognised then;
+  what is left is that its server needs a valid certificate for the name. Errors name the
+  kind of failure only, never what the server answered. A list in the local network is
+  updated with *Update now*, which goes through the app. Formats are recognised per line:
+  `example.com`, `*.example.com` and `||example.com^` block the subtree, hosts lines
+  (`0.0.0.0 example.com`) the exact host, `@@` rules become an inverted rule. Single
+  labels, IP addresses, paths and rules with modifiers other than `$important` are skipped
+  and counted. At most 1,000,000 entries: compiling 866,000 takes about 7 s and 825 MB,
+  and sing-box then holds them in some 15 MB (Linux, 1.14.9). A file is read when it is
+  chosen and on *Read file again*, never by the daily update. The sidecar keeps the source
+  and a digest; an upgrade does not replace an own list, and going back to the standard
+  one starts from the installed file.
 - **Probe (WM10)**: a new pipe request `probe` mirroring the XPC call; the Rules page's
   tester line is the Windows twin of 07-rule-testing.md once L2 lands there (the tester
   itself is not on the Windows pages yet — WM10 adds the Probe button only if the tester

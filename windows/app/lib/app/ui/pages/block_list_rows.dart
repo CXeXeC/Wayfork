@@ -46,6 +46,8 @@ class _BlockListRowsState extends State<_BlockListRows> {
   void initState() {
     super.initState();
     _seenSource = _storedSource;
+    // The service may have updated the list on its own.
+    unawaited(widget.model.refreshBlockList());
   }
 
   /// An import can bring another source while the page is open.

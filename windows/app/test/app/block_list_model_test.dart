@@ -27,25 +27,47 @@ void main() {
     return harness;
   }
 
-  test('a list not checked for a day is updated after the start', () async {
+  test('the service is told whether to update daily', () async {
     final harness = await started(
       blocking(),
       list(checkedAt: '2020-01-01T00:00:00Z'),
     );
+    final daily = harness.service.blockListDaily;
+    expect(daily, [true]);
 
-    expect(harness.service.blockListUpdates, 1);
+    Future<void> settled() =>
+        Future<void>.delayed(const Duration(milliseconds: 50));
+    await harness.model.setBlockListAutoUpdate(enabled: false);
+    await settled();
+    await harness.model.setBlockListAutoUpdate(enabled: true);
+    await settled();
+    await harness.model.setBlockList(enabled: false);
+    await settled();
+    expect(daily, [true, false, true, false]);
+
+    // The app itself downloads nothing, however old the list is.
+    expect(harness.service.blockListUpdates, 0);
     expect(harness.model.blockList.entries, 69721);
   });
 
-  test('a fresh check, or the daily switch off, leaves the list', () async {
-    final fresh = await started(
-      blocking(),
-      list(checkedAt: DateTime.now().toUtc().toIso8601String()),
-    );
-    final off = await started(blocking(autoUpdate: false), list());
+  test('quitting leaves the daily update of the service on', () async {
+    final harness = await started(blocking(), list());
 
-    expect(fresh.service.blockListUpdates, 0);
-    expect(off.service.blockListUpdates, 0);
+    await harness.model.shutdown();
+
+    expect(harness.service.blockListDaily, [true]);
+  });
+
+  test('a daily update that failed is shown until one works', () async {
+    final harness = await started(blocking(), list());
+    harness.service.blockListDailyError = 'download failed';
+    await harness.model.syncBlockList();
+    expect(harness.model.blockListUpdateError, 'download failed');
+    expect(harness.model.blockList.entries, 69721);
+
+    harness.service.blockListDailyError = null;
+    await harness.model.syncBlockList();
+    expect(harness.model.blockListUpdateError, isNull);
   });
 
   test('a failed update is shown and the list stays', () async {
@@ -99,19 +121,19 @@ void main() {
     expect(harness.loadedLists, [path, path]);
   });
 
-  test('a file has no daily update, an address does', () async {
-    Future<int> updatesFor(String source) async {
+  test('the app loads an own list only when asked', () async {
+    for (final source in [r'C:\Lists\hosts', 'https://a.example/list.txt']) {
       final harness = await started(
         Settings(
           blockList: BlockListSettings(isEnabled: true, customSource: source),
         ),
         {...list(checkedAt: '2020-01-01T00:00:00Z'), 'source': source},
       );
-      return harness.service.blockListUpdates;
-    }
 
-    expect(await updatesFor(r'C:\Lists\hosts'), 0);
-    expect(await updatesFor('https://a.example/list.txt'), 1);
+      expect(harness.service.blockListDaily, [true]);
+      expect(harness.loadedLists, isEmpty);
+      expect(harness.model.blockListIsFile, !source.startsWith('https'));
+    }
   });
 
   test('a refused own list leaves the settings alone', () async {
@@ -144,8 +166,7 @@ void main() {
     expect(harness.model.blockList.isAvailable, true);
 
     harness.service.blockList = {'available': false};
-    await harness.model.refreshBlockList();
-    await harness.model.updateBlockListIfDue();
+    await harness.model.syncBlockList();
 
     expect(harness.model.blockList.isAvailable, false);
     expect(harness.service.blockListUpdates, 0);

@@ -163,6 +163,9 @@ final class ServiceClient {
     required String source,
     required String text,
   }) async => _current.setCustomBlockList(source: source, text: text);
+  Future<BlockListUpdateResult> setBlockListDaily({
+    required bool enabled,
+  }) async => _current.setBlockListDaily(enabled: enabled);
 
   ServiceConnection get _current {
     final connection = _connection;

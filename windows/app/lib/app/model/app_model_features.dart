@@ -188,7 +188,7 @@ extension AppModelFeatures on AppModel {
       ),
     );
     logs.app(LogLevel.info, 'block list ${enabled ? 'on' : 'off'}');
-    if (enabled) unawaited(updateBlockListIfDue());
+    unawaited(syncBlockList());
   }
 
   /// Adds a *Never block* site. Returns an error message, or null when it

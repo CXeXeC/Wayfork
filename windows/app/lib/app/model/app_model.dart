@@ -164,7 +164,6 @@ final class AppModel extends ChangeNotifier {
   Timer? _listUndoTimer;
 
   // Block list (F18): what the service reported and the update in progress.
-  static const blockListUpdateInterval = Duration(hours: 24);
   BlockListInfo? _serviceBlockList;
   bool _updatingBlockList = false;
   String? _blockListError;
@@ -579,7 +578,7 @@ final class AppModel extends ChangeNotifier {
     logs.minimumLevel = _store.settings.logLevel;
     logs.prune(retentionDays: _store.settings.logRetentionDays);
     _scheduleDailyPrune();
-    _scheduleBlockListCheck();
+    _scheduleBlockListSync();
     _syncLaunchAtLogin();
     notifyListeners();
     _firstSettled = Completer<void>();
@@ -830,7 +829,7 @@ final class AppModel extends ChangeNotifier {
       );
     }
     _handleStatus(status);
-    unawaited(refreshBlockList().then((_) => updateBlockListIfDue()));
+    unawaited(syncBlockList());
     final engine = status.engine;
     final running =
         engine is EngineStateRunning || engine is EngineStateStarting;

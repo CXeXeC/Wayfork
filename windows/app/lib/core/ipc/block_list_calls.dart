@@ -1,8 +1,9 @@
 import 'package:wayfork/core/app/feature_text.dart';
 import 'package:wayfork/core/ipc/service_connection.dart';
 
-/// What `updateBlockList` and `setCustomBlockList` answer: the list in use
-/// afterwards, and why it is still the previous one when the update failed.
+/// What `updateBlockList`, `setCustomBlockList` and `setBlockListDaily` answer:
+/// the list in use afterwards, and why it is still the previous one when the
+/// update failed.
 final class BlockListUpdateResult {
   const BlockListUpdateResult({
     required this.info,
@@ -30,6 +31,13 @@ extension BlockListCalls on ServiceConnection {
   }) async => _result(
     await call('setCustomBlockList', params: {'source': source, 'text': text}),
   );
+
+  /// Whether the service updates the list daily. One that is due runs before
+  /// the answer.
+  Future<BlockListUpdateResult> setBlockListDaily({
+    required bool enabled,
+  }) async =>
+      _result(await call('setBlockListDaily', params: {'enabled': enabled}));
 
   static BlockListUpdateResult _result(Object? result) {
     final json = _object(result);

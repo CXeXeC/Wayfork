@@ -16,8 +16,9 @@ final class BlockListSourceException implements Exception {
 }
 
 /// The user's own block list (F18): an https address or a file on this PC. The
-/// app loads it with the user's rights; the privileged service only gets the
-/// text, so it never opens an address or a path a client chose.
+/// app loads it with the user's rights and hands the text to the privileged
+/// service, which never opens a path a client chose, and an address only for
+/// the daily update of a list that came in this way.
 abstract final class BlockListSource {
   static const maxURLLength = 2048;
   static const maxBodyBytes = 32 << 20;

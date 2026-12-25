@@ -21,6 +21,9 @@ const (
 	blockListDownloadTimeout = 60 * time.Second
 	blockListCompileTimeout  = 60 * time.Second
 	renameRetryDelay         = 200 * time.Millisecond
+	// blockListCheckInterval: how often the service looks whether an update is due. Hourly,
+	// so a failed attempt is retried and a sleeping PC catches up.
+	blockListCheckInterval = time.Hour
 )
 
 // BlockLists keeps the block list sing-box reads (F18; docs/design/08-windows.md, "Block
@@ -32,16 +35,20 @@ type BlockLists struct {
 	deps Dependencies
 	// fetch downloads the current list; replaced in tests.
 	fetch func(ctx context.Context) ([]byte, error)
+	// fetchOwn does it for the address of a user's own list; replaced in tests.
+	fetchOwn func(ctx context.Context, address string) ([]byte, error)
 
 	// updateMu serializes updates and is held through the download; mu guards the files
 	// and is only held for moments, so an apply never waits for a slow server.
 	updateMu sync.Mutex
 	mu       sync.Mutex
+	// lastError is why the last update failed; guarded by updateMu.
+	lastError string
 }
 
 // NewBlockLists makes the keeper; it touches no file until asked.
 func NewBlockLists(env Environment, hub *Hub, deps Dependencies) *BlockLists {
-	return &BlockLists{env: env, hub: hub, deps: deps, fetch: fetchBlockList}
+	return &BlockLists{env: env, hub: hub, deps: deps, fetch: fetchBlockList, fetchOwn: fetchAddress}
 }
 
 func fetchBlockList(ctx context.Context) ([]byte, error) {
@@ -51,10 +58,10 @@ func fetchBlockList(ctx context.Context) ([]byte, error) {
 // httpsOnly refuses a redirect that would leave https, before it is followed.
 func httpsOnly(next *http.Request, via []*http.Request) error {
 	if next.URL.Scheme != "https" {
-		return errors.New("the server redirected away from https")
+		return refusal("the server redirected away from https")
 	}
 	if len(via) >= 5 {
-		return errors.New("too many redirects")
+		return refusal("too many redirects")
 	}
 	return nil
 }
@@ -73,7 +80,7 @@ func download(ctx context.Context, client *http.Client, address string) ([]byte,
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("the server answered %s", response.Status)
+		return nil, refusal(fmt.Sprintf("the server answered %d", response.StatusCode))
 	}
 	// One byte past the limit, so an oversized file is refused and not cut short.
 	return io.ReadAll(io.LimitReader(response.Body, core.MaxBlockListBytes+1))
@@ -149,6 +156,81 @@ func (b *BlockLists) Update(ctx context.Context) core.BlockListUpdateResult {
 	return b.result(b.update(ctx))
 }
 
+// KeepUpdated is the daily update: it runs until ctx ends, with or without the app and
+// whether Wayfork is On or Off. A PC that was off catches up at the service start.
+func (b *BlockLists) KeepUpdated(ctx context.Context) {
+	for {
+		b.updateIfDue(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-b.deps.Clock.After(blockListCheckInterval):
+		}
+	}
+}
+
+// SetDaily stores whether KeepUpdated may update the list, for the starts of the service
+// without the app too, and runs an update that is due right away.
+func (b *BlockLists) SetDaily(ctx context.Context, enabled bool) core.BlockListUpdateResult {
+	// Before the wait for a running update: turning it off must not lose against one.
+	if err := b.storeDaily(enabled); err != nil {
+		b.hub.Log(core.LogLevelWarning, "cannot store the daily block list update: "+err.Error())
+	}
+	return b.updateIfDue(ctx)
+}
+
+// updateIfDue decides under updateMu, so a list the user picks while it waits is not
+// replaced by the one before.
+func (b *BlockLists) updateIfDue(ctx context.Context) core.BlockListUpdateResult {
+	b.updateMu.Lock()
+	defer b.updateMu.Unlock()
+	status := b.Status()
+	if !b.daily() || !status.DueForUpdate(b.deps.Clock.Now()) {
+		return core.BlockListUpdateResult{Status: status}
+	}
+	changed, err := false, error(nil)
+	if status.Source == "" {
+		changed, err = b.update(ctx)
+	} else {
+		changed, err = b.updateOwn(ctx, status.Source)
+	}
+	if ctx.Err() != nil { // The service stops: no failure to report.
+		return core.BlockListUpdateResult{Status: b.Status()}
+	}
+	return b.result(changed, err)
+}
+
+// updateOwn loads a user's own list from the address it came from.
+func (b *BlockLists) updateOwn(ctx context.Context, address string) (bool, error) {
+	data, err := b.fetchOwn(ctx, address)
+	if err != nil {
+		return false, fmt.Errorf("download failed: %w", err)
+	}
+	if len(data) > core.MaxBlockListBytes {
+		return false, errors.New("the list is larger than 32 MB")
+	}
+	text, err := core.DecodeBlockListText(data)
+	if err != nil {
+		return false, err
+	}
+	return b.setCustom(ctx, core.CustomBlockList{Source: address, Text: text})
+}
+
+func (b *BlockLists) dailyPath() string { return b.env.RunPath(core.BlockListDailyFile) }
+
+func (b *BlockLists) daily() bool { return fileExists(b.dailyPath()) }
+
+func (b *BlockLists) storeDaily(enabled bool) error {
+	switch {
+	case enabled == b.daily():
+		return nil
+	case enabled:
+		return os.WriteFile(b.dailyPath(), nil, 0o600)
+	default:
+		return os.Remove(b.dailyPath())
+	}
+}
+
 // SetCustom puts a list of the user's choice in use, with the same care as Update.
 func (b *BlockLists) SetCustom(ctx context.Context, custom core.CustomBlockList) core.BlockListUpdateResult {
 	b.updateMu.Lock()
@@ -160,10 +242,13 @@ func (b *BlockLists) result(changed bool, err error) core.BlockListUpdateResult 
 	result := core.BlockListUpdateResult{Changed: changed && err == nil, Status: b.Status()}
 	if err != nil {
 		result.Error = err.Error()
-		b.hub.Log(core.LogLevelWarning, "block list update failed: "+err.Error())
-		return result
 	}
-	if changed {
+	// Once per reason: a PC without internet is retried every hour.
+	if err != nil && result.Error != b.lastError {
+		b.hub.Log(core.LogLevelWarning, "block list update failed: "+result.Error)
+	}
+	b.lastError = result.Error
+	if result.Changed {
 		b.hub.Log(core.LogLevelInfo, fmt.Sprintf("block list updated: %d entries, %d lines skipped",
 			result.Status.Entries, result.Status.Skipped))
 	}
@@ -340,6 +425,12 @@ func (s *Supervisor) UpdateBlockList(ctx context.Context) core.BlockListUpdateRe
 // SetCustomBlockList puts a list the app loaded in use.
 func (s *Supervisor) SetCustomBlockList(ctx context.Context, list core.CustomBlockList) core.BlockListUpdateResult {
 	return s.blockLists.SetCustom(ctx, list)
+}
+
+// SetBlockListDaily turns the daily update on or off. An update that is due goes on when
+// the app disconnects meanwhile.
+func (s *Supervisor) SetBlockListDaily(ctx context.Context, daily core.BlockListDaily) core.BlockListUpdateResult {
+	return s.blockLists.SetDaily(context.WithoutCancel(ctx), daily.Enabled)
 }
 
 // useCurrentBlockList points the block rule-set at the list in use: plans name the

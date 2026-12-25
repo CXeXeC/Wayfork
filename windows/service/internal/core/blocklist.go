@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // BlockListURL is where updates of the block list (F18) come from: the list publisher's
@@ -26,14 +27,19 @@ const (
 )
 
 // BlockListFile is the compiled block list in use, in run\, and BlockListInfoFile its
-// sidecar.
+// sidecar. BlockListDailyFile is an empty marker: while it is there, the service updates
+// the list daily.
 const (
-	BlockListFile     = "block-ads.srs"
-	BlockListInfoFile = "block-ads.json"
+	BlockListFile      = "block-ads.srs"
+	BlockListInfoFile  = "block-ads.json"
+	BlockListDailyFile = "block-ads.daily"
 )
 
-// isBlockListFile keeps the downloaded list through the cleanup of run\ (IsTransient),
-// and the working files of an update beside it: Turn Off cleans up while one may run.
+// BlockListUpdateInterval is the time from one successful daily check to the next.
+const BlockListUpdateInterval = 24 * time.Hour
+
+// isBlockListFile keeps the downloaded list and the marker of the daily update through the
+// cleanup of run\ (IsTransient), and the working files of an update beside it: Turn Off cleans up while one may run.
 func isBlockListFile(name string) bool {
 	return strings.HasPrefix(name, "block-ads.")
 }
@@ -195,15 +201,33 @@ type BlockListStatus struct {
 	BlockListSidecar
 }
 
+// DueForUpdate reports whether the daily check should look for a newer list at `now`. A
+// file never is: it is read again only when the user asks. A check dated in the future (the
+// clock was wrong) must not put updates off until then, hence Abs.
+func (s BlockListStatus) DueForUpdate(now time.Time) bool {
+	if !s.Available || s.Source != "" && !IsBlockListAddress(s.Source) {
+		return false
+	}
+	return s.CheckedAt == nil || now.Sub(s.CheckedAt.Time).Abs() >= BlockListUpdateInterval
+}
+
+// BlockListDaily are the params of `setBlockListDaily`: whether the service updates the
+// list daily, that is, blocking and the daily update are both on.
+type BlockListDaily struct {
+	Enabled bool `json:"enabled"`
+}
+
 // CustomBlockList are the params of `setCustomBlockList`: a list the app loaded with
-// the user's own rights. The service never opens the source, it only remembers it.
+// the user's own rights. The service remembers the source and opens it only for the daily
+// update, and only an address (blocklist_address.go).
 type CustomBlockList struct {
 	// Source is an https address or a path on this PC, as the settings store it.
 	Source string `json:"source"`
 	Text   string `json:"text"`
 }
 
-// BlockListUpdateResult answers `updateBlockList` and `setCustomBlockList`. On failure
+// BlockListUpdateResult answers `updateBlockList`, `setCustomBlockList` and
+// `setBlockListDaily`. On failure
 // Error says why and Status still describes the list that stays in use.
 type BlockListUpdateResult struct {
 	Changed bool            `json:"changed"`

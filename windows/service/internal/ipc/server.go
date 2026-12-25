@@ -147,6 +147,13 @@ func (c *Conn) dispatch(ctx context.Context, message Message) {
 			return
 		}
 		result = c.handler.SetCustomBlockList(ctx, list)
+	case MethodSetBlockListDaily:
+		var daily core.BlockListDaily
+		if err := json.Unmarshal(message.Params, &daily); err != nil {
+			c.reply(message.ID, nil, fmt.Sprintf("undecodable params: %v", err))
+			return
+		}
+		result = c.handler.SetBlockListDaily(ctx, daily)
 	default:
 		c.reply(message.ID, nil, "unknown method "+message.Method)
 		return

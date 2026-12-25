@@ -90,6 +90,10 @@ func (h *fakeHandler) SetCustomBlockList(_ context.Context, list core.CustomBloc
 	return core.BlockListUpdateResult{Changed: list.Text != ""}
 }
 
+func (h *fakeHandler) SetBlockListDaily(_ context.Context, daily core.BlockListDaily) core.BlockListUpdateResult {
+	return core.BlockListUpdateResult{Changed: daily.Enabled}
+}
+
 func (h *fakeHandler) Probe(_ context.Context, request core.ProbeRequest) core.ProbeResult {
 	h.mu.Lock()
 	h.probed = append(h.probed, request)

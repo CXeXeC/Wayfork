@@ -1,18 +1,19 @@
 part of 'app_model.dart';
 
 // Block list updates and the user's own list (F18, docs/design/08-windows.md,
-// "Block list updates" and "Own block list"): the app schedules the checks and
-// loads an own list with the user's rights; the service does the rest.
+// "Block list updates" and "Own block list"): the service keeps the list up to
+// date on its own; the app tells it whether to, and loads an own list the first
+// time with the user's rights.
 
 extension AppModelBlockList on AppModel {
   /// The list in use as the service reported it, else what this build ships.
   BlockListInfo get blockList => _serviceBlockList ?? _installedBlockList;
 
-  // Hourly, so a failed attempt is retried and a sleeping PC catches up.
-  void _scheduleBlockListCheck() {
+  // Hourly, so the page follows what the service did on its own.
+  void _scheduleBlockListSync() {
     _blockListTimer?.cancel();
     _blockListTimer = Timer.periodic(const Duration(hours: 1), (_) {
-      unawaited(updateBlockListIfDue());
+      unawaited(syncBlockList());
     });
   }
 
@@ -22,7 +23,7 @@ extension AppModelBlockList on AppModel {
         blockList: settings.blockList.copyWith(autoUpdate: enabled),
       ),
     );
-    if (enabled) unawaited(updateBlockListIfDue());
+    unawaited(syncBlockList());
   }
 
   /// The settings name a file on this PC, which has no daily update.
@@ -54,27 +55,36 @@ extension AppModelBlockList on AppModel {
     }
   }
 
-  /// The daily update: runs while the switches are on and the last successful
-  /// check is a day old — also right after a start, when the PC was off. A
-  /// service that uses another list than the settings say is put right
-  /// whatever the daily switch is. A file is otherwise only read when the user
-  /// asks: it changes when they change it.
-  Future<void> updateBlockListIfDue() async {
-    final wanted = settings.blockList;
-    if (!wanted.isEnabled || !blockList.isAvailable || _shuttingDown) return;
-    final current = _serviceBlockList;
-    if (current == null || current.source == wanted.customSource) {
-      if (!wanted.autoUpdate || blockListIsFile) return;
-      final checkedAt = current?.checkedAt;
-      // `abs`: a check dated in the future (the clock was wrong) must not put
-      // updates off until then.
-      if (checkedAt != null &&
-          _now().difference(checkedAt).abs() <
-              AppModel.blockListUpdateInterval) {
-        return;
+  /// Lines the service up with the settings: whether it updates the list daily
+  /// — it does so on its own from then on, with the window or the app closed
+  /// too — and which list it uses, which an import can change.
+  Future<void> syncBlockList() async {
+    await refreshBlockList();
+    if (!_client.isConnected || _shuttingDown) return;
+    final daily = settings.blockList.isEnabled && settings.blockList.autoUpdate;
+    try {
+      // Answers after an update when one was due.
+      final result = await _client.setBlockListDaily(enabled: daily);
+      // An update the user started meanwhile brings a newer answer.
+      if (!_updatingBlockList) {
+        _serviceBlockList = result.info.isAvailable ? result.info : null;
+        _blockListError = result.error;
+        _changed();
       }
+    } on Object catch (error) {
+      logs.app(
+        LogLevel.debug,
+        'daily block list update: ${AppModel._describe(error)}',
+      );
     }
-    await updateBlockList();
+    final wanted = settings.blockList;
+    final current = _serviceBlockList;
+    if (wanted.isEnabled &&
+        current != null &&
+        current.source != wanted.customSource &&
+        !_shuttingDown) {
+      await updateBlockList();
+    }
   }
 
   /// *Update now*. The list is downloaded, checked and swapped; on any failure
