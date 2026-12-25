@@ -202,6 +202,12 @@ extension AppModelFeatures on AppModel {
     if (enabled) unawaited(updateBlockListIfDue());
   }
 
+  /// The settings name a file on this PC, which has no daily update.
+  bool get blockListIsFile => switch (settings.blockList.customSource) {
+    null => false,
+    final source => !BlockListSource.isAddress(source),
+  };
+
   bool get isUpdatingBlockList => _updatingBlockList;
 
   /// Why the last update attempt failed; null after a successful one.
@@ -227,13 +233,14 @@ extension AppModelFeatures on AppModel {
   /// The daily update: runs while the switches are on and the last successful
   /// check is a day old — also right after a start, when the PC was off. A
   /// service that uses another list than the settings say is put right
-  /// whatever the daily switch is.
+  /// whatever the daily switch is. A file is otherwise only read when the user
+  /// asks: it changes when they change it.
   Future<void> updateBlockListIfDue() async {
     final wanted = settings.blockList;
     if (!wanted.isEnabled || _shuttingDown) return;
     final current = _serviceBlockList;
     if (current == null || current.source == wanted.customSource) {
-      if (!wanted.autoUpdate) return;
+      if (!wanted.autoUpdate || blockListIsFile) return;
       final checkedAt = current?.checkedAt;
       // `abs`: a check dated in the future (the clock was wrong) must not put
       // updates off until then.

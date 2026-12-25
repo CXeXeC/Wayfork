@@ -99,6 +99,21 @@ void main() {
     expect(harness.loadedLists, [path, path]);
   });
 
+  test('a file has no daily update, an address does', () async {
+    Future<int> updatesFor(String source) async {
+      final harness = await started(
+        Settings(
+          blockList: BlockListSettings(isEnabled: true, customSource: source),
+        ),
+        {...list(checkedAt: '2020-01-01T00:00:00Z'), 'source': source},
+      );
+      return harness.service.blockListUpdates;
+    }
+
+    expect(await updatesFor(r'C:\Lists\hosts'), 0);
+    expect(await updatesFor('https://a.example/list.txt'), 1);
+  });
+
   test('a refused own list leaves the settings alone', () async {
     final harness = await started(blocking(autoUpdate: false), list());
     harness.service.blockListError = 'no usable entries';

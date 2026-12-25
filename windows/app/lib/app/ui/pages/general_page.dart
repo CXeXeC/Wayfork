@@ -808,10 +808,10 @@ class _BlockingSectionState extends State<_BlockingSection> {
         ),
         _SettingRow(
           label: 'Update the list daily',
-          hint: 'While blocking is on and Wayfork is running',
+          hint: BlockListText.dailyHint(isFile: model.blockListIsFile),
           child: ToggleSwitch(
-            checked: settings.blockList.autoUpdate,
-            onChanged: info.isAvailable
+            checked: settings.blockList.autoUpdate && !model.blockListIsFile,
+            onChanged: info.isAvailable && !model.blockListIsFile
                 ? (on) => unawaited(model.setBlockListAutoUpdate(enabled: on))
                 : null,
           ),
@@ -901,12 +901,15 @@ class _BlockingSectionState extends State<_BlockingSection> {
             info: info,
             isUpdating: model.isUpdatingBlockList,
             error: model.blockListUpdateError,
+            isFile: model.blockListIsFile,
           ),
           child: Button(
             onPressed: info.isAvailable && model.canUpdateBlockList
                 ? () => unawaited(model.updateBlockList())
                 : null,
-            child: const Text('Update now'),
+            child: Text(
+              model.blockListIsFile ? 'Read file again' : 'Update now',
+            ),
           ),
         ),
         Padding(

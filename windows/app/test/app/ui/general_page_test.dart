@@ -185,6 +185,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.model.settings.blockList.customSource, path);
     expect(find.text(path), findsOneWidget);
+
+    // Read again by hand only: the daily switch is off and out of reach.
+    expect(find.text('Read file again'), findsOneWidget);
+    final daily = tester.widget<ToggleSwitch>(
+      controlFor<ToggleSwitch>('Update the list daily'),
+    );
+    expect(daily.checked, isFalse);
+    expect(daily.onChanged, isNull);
   });
 
   testWidgets('the retention is clamped and kept', (tester) async {
