@@ -50,12 +50,13 @@ UI; the plan and status types are the shared contract ([ROADMAP-windows.md](../R
 | `%LOCALAPPDATA%\Wayfork\store.json` | user | tunnels, rules, settings — no secrets |
 | `%LOCALAPPDATA%\Wayfork\secrets.dat` | user | DPAPI-encrypted (CurrentUser) OpenVPN bodies, credentials, passphrases, VLESS UUIDs — the Keychain stand-in |
 | `%LOCALAPPDATA%\Wayfork\logs\` | user | app log + mirrored runtime logs ([06-logging.md](06-logging.md)) |
-| `%ProgramData%\Wayfork\run\` | `LocalSystem`, ACL `SYSTEM`+`Administrators` only | `sing-box.json`, `rules-*.json`, `t-<id>.ovpn`, `cache.db`, `dns-override.json`, `*.pid`-equivalents |
+| `%ProgramData%\Wayfork\run\` | `LocalSystem`, ACL `SYSTEM`+`Administrators` only | `sing-box.json`, `rules-*.json`, `t-<id>.ovpn`, `cache.db`, `dns-override.json`, `block-ads.srs` + `block-ads.json`, `*.pid`-equivalents |
 | `%ProgramData%\Wayfork\logs\` | `LocalSystem`, same ACL | service log, raw child stdout/stderr (rotated) |
 | `%ProgramFiles%\Wayfork\` | TrustedInstaller (MSI) | `wayfork.exe` (app), `wayfork-service.exe`, `bin\sing-box.exe`, `bin\openvpn.exe` + `tapctl.exe` + its DLLs (`libcrypto-3-x64`, `libssl-3-x64`, `libpkcs11-helper-1`, `vcruntime140`), `drivers\ovpn-dco\` (`.inf`/`.sys`/`.cat`) — the set `scripts/fetch-win-bins.ps1` produces |
 
-`run\` is wiped on stop except `cache.db` (fake-ip mappings must survive restarts) and
-`dns-override.json` (its own restore deletes it). The ACL matters: `%ProgramData%` is
+`run\` is wiped on stop except `cache.db` (fake-ip mappings must survive restarts),
+`dns-override.json` (its own restore deletes it) and `block-ads.*` (the block list in use,
+§ The F14–F18 wave). The ACL matters: `%ProgramData%` is
 world-readable by default, so `run\` and `logs\` get an explicit DACL that drops `Users`
 (the config carries VLESS keys). Management sockets are **TCP on loopback**, not files
 (Windows OpenVPN management is TCP-only) — see IPC.
@@ -1277,26 +1278,33 @@ Design in [02-ux.md](02-ux.md) § Variant C, [01-data-model.md](01-data-model.md
   `scripts/fetch-win-bins.ps1` from the same pinned URL and shipped by the MSI next to
   `sing-box.exe`; the service derives the path from its own image location. The counter
   reads the sing-box stdout the service already relays; the same `info` caveat.
-- **Block list updates**: the pipe requests `getBlockList` and `updateBlockList` (no
-  params). The service downloads from a fixed HTTPS URL compiled into it, so a client
-  cannot choose the source. An update is not pinned by hash: it relies on TLS plus checks of
-  size, format, version and the entry count from the header, then `sing-box rule-set
-  compile` and an atomic rename. The list lives in `%ProgramData%\Wayfork\blocklist\`
-  (same ACL as `run\`), seeded from the installed one, which also wins when an upgrade
-  brings a newer version. Plans still name the installed path; the service points the
-  checked config at its copy, and sing-box's file watcher picks up a replacement. The app
-  schedules the daily check (hourly timer, due 24 h after the last successful check).
-- **Own block list**: `settings.blockList.customSource` (omitted when unset), an `https://`
-  address or a file path. The app loads it with the user's rights (60 s, 32 MB; files also
-  as UTF-16) and sends `setCustomBlockList {source, text}`; the `LocalSystem` service never
-  opens an address or a path a client chose. At most 1,000,000 entries; compiling 866,000
-  takes about 7 s and 825 MB, sing-box then holds them in some 15 MB (Linux, 1.14.9). Formats are
-  recognised per line: `example.com` / `*.example.com` and `||example.com^` block the
+- **Block list updates (WM15)**: Windows only so far. The *Blocking* section gains
+  *Update the list daily* (`settings.blockList.autoUpdate`, omitted while on), *List to
+  use* and *Update now* with the time of the last check; the hint reads `updated <date>`
+  once a list was downloaded. Two pipe requests without params, `getBlockList` and
+  `updateBlockList`: the service downloads from a fixed `https://` URL compiled into it, so
+  a client cannot choose the source, and refuses a redirect away from https. An update is
+  not pinned by hash; it relies on TLS plus checks of size, format, version and the entry
+  count from the header, then `sing-box rule-set compile` and an atomic rename. The list in
+  use is `run\block-ads.srs` with its `block-ads.json` sidecar, seeded from the installed
+  one, which also wins when an upgrade brings a newer version. The sidecar is removed before
+  a swap and written after it: a crash in between leaves a list without one, and the
+  installed list replaces that. Plans still name the installed path; the service points the
+  checked config at its copy, and sing-box's file watcher picks up a replacement without a
+  restart. The app schedules the check: an hourly timer, due 24 h after the last successful
+  one.
+- **Own block list (WM15)**: `settings.blockList.customSource` (omitted when unset) is an
+  `https://` address or a file path. The app loads it with the user's rights (60 s, 32 MB,
+  redirects on https only; files also as UTF-16) and sends `setCustomBlockList {source,
+  text}`; the `LocalSystem` service never opens an address or a path a client chose. Formats
+  are recognised per line: `example.com`, `*.example.com` and `||example.com^` block the
   subtree, hosts lines (`0.0.0.0 example.com`) the exact host, `@@` rules become an inverted
   rule. Single labels, IP addresses, paths and rules with modifiers other than `$important`
-  are skipped and counted. A file is read when it is chosen and on
-  *Read file again*, never by the daily check. The sidecar keeps the source and a digest; an upgrade does not
-  replace an own list, and going back to the standard one starts from the installed file.
+  are skipped and counted. At most 1,000,000 entries: compiling 866,000 takes about 7 s and
+  825 MB, and sing-box then holds them in some 15 MB (Linux, 1.14.9). A file is read when it
+  is chosen and on *Read file again*, never by the daily check. The sidecar keeps the source
+  and a digest; an upgrade does not replace an own list, and going back to the standard one
+  starts from the installed file.
 - **Probe (WM10)**: a new pipe request `probe` mirroring the XPC call; the Rules page's
   tester line is the Windows twin of 07-rule-testing.md once L2 lands there (the tester
   itself is not on the Windows pages yet — WM10 adds the Probe button only if the tester

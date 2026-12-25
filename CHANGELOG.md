@@ -13,9 +13,9 @@ All notable changes to Wayfork are recorded here. The format follows
   list, checks and compiles it, and swaps it in without restarting `sing-box`; when any
   step fails, the current list stays.
 - **Your own block list (Windows).** *List to use* takes a domain list, a hosts file or an
-  AdBlock list from an `https://` address or a file in place of the standard one. Rules that only a
-  browser can apply are skipped; the list's own exceptions (`@@||site^`) are kept.
-  A file is read again only on request, not daily.
+  AdBlock list from an `https://` address or a file in place of the standard one. Rules
+  that only a browser can apply are skipped; the list's own exceptions (`@@||site^`) are
+  kept. A file is read again only on request, not daily.
 
 ## [0.15.0] — 2026-12-25
 
