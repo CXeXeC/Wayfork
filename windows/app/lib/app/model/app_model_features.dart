@@ -230,8 +230,10 @@ extension AppModelFeatures on AppModel {
     final wanted = settings.blockList;
     if (!wanted.isEnabled || !wanted.autoUpdate || _shuttingDown) return;
     final checkedAt = _serviceBlockList?.checkedAt;
+    // `abs`: a check dated in the future (the clock was wrong) must not put
+    // updates off until then.
     if (checkedAt != null &&
-        _now().difference(checkedAt) < AppModel.blockListUpdateInterval) {
+        _now().difference(checkedAt).abs() < AppModel.blockListUpdateInterval) {
       return;
     }
     await updateBlockList();

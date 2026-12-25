@@ -134,3 +134,62 @@ func TestBlockListNewerInstalledListWins(t *testing.T) {
 		t.Fatalf("status %+v", status)
 	}
 }
+
+// A slow download must not hold up turning routing on, and the applied config reads the
+// service's copy of the list.
+func TestApplyDuringADownloadUsesTheCopy(t *testing.T) {
+	supervisor, _, _, _, _, env := newTestSupervisor(t)
+	install(t, env, "installed", "202609150000")
+	downloading := make(chan struct{})
+	release := make(chan struct{})
+	supervisor.blockLists.fetch = func(context.Context) ([]byte, error) {
+		close(downloading)
+		<-release
+		return nil, errors.New("too slow")
+	}
+	updated := make(chan struct{})
+	go func() {
+		defer close(updated)
+		supervisor.UpdateBlockList(context.Background())
+	}()
+	<-downloading
+	defer func() {
+		close(release)
+		<-updated
+	}()
+
+	path, err := core.MarshalWire(env.BlockListPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := testPlan(nil, map[string]string{}, fmt.Sprintf(
+		`{"route":{"rule_set":[{"type":"local","tag":"block-ads","format":"binary","path":%s}]}}`, path))
+	applied := make(chan core.ApplyResult, 1)
+	go func() { applied <- supervisor.Apply(context.Background(), plan) }()
+	select {
+	case result := <-applied:
+		if !result.OK {
+			t.Fatalf("apply failed: %+v", result.Error)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("apply waited for the download")
+	}
+	copied, err := core.MarshalWire(supervisor.blockLists.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config := contents(t, env.RunPath(core.SingBoxConfig)); !strings.Contains(config, string(copied)) {
+		t.Errorf("config does not read the copy: %s", config)
+	}
+}
+
+func TestBlockListWithoutTheInstalledFileIsUnavailable(t *testing.T) {
+	lists, _ := newTestBlockLists(t)
+	lists.Status()
+	if err := os.Remove(lists.env.BlockListPath()); err != nil {
+		t.Fatal(err)
+	}
+	if lists.Status().Available {
+		t.Error("available although plans would be refused")
+	}
+}

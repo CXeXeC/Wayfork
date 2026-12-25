@@ -30,7 +30,10 @@ type BlockLists struct {
 	// fetch downloads the current list; replaced in tests.
 	fetch func(ctx context.Context) ([]byte, error)
 
-	mu sync.Mutex
+	// updateMu serializes updates and is held through the download; mu guards the files
+	// and is only held for moments, so an apply never waits for a slow server.
+	updateMu sync.Mutex
+	mu       sync.Mutex
 }
 
 // NewBlockLists makes the keeper; it touches no file until asked.
@@ -72,11 +75,10 @@ func (b *BlockLists) Prepare() (string, error) {
 func (b *BlockLists) prepareLocked() error {
 	_, statErr := os.Stat(b.Path())
 	present := statErr == nil
+	// Plans name the installed file and are refused without it, so a copy alone does not
+	// count as an available list.
 	bundled, err := os.ReadFile(b.env.BlockListPath())
 	if err != nil {
-		if present {
-			return nil
-		}
 		return fmt.Errorf("no installed block list: %w", err)
 	}
 	installed := readSidecar(sidecarPath(b.env.BlockListPath()))
@@ -96,10 +98,6 @@ func (b *BlockLists) prepareLocked() error {
 func (b *BlockLists) Status() core.BlockListStatus {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.statusLocked()
-}
-
-func (b *BlockLists) statusLocked() core.BlockListStatus {
 	if err := b.prepareLocked(); err != nil {
 		return core.BlockListStatus{}
 	}
@@ -109,10 +107,10 @@ func (b *BlockLists) statusLocked() core.BlockListStatus {
 // Update downloads the list, checks and compiles it, and only then replaces the one in
 // use. Any failure leaves the current list as it was.
 func (b *BlockLists) Update(ctx context.Context) core.BlockListUpdateResult {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	changed, err := b.updateLocked(ctx)
-	result := core.BlockListUpdateResult{Changed: changed, Status: b.statusLocked()}
+	b.updateMu.Lock()
+	defer b.updateMu.Unlock()
+	changed, err := b.update(ctx)
+	result := core.BlockListUpdateResult{Changed: changed && err == nil, Status: b.Status()}
 	if err != nil {
 		result.Error = err.Error()
 		b.hub.Log(core.LogLevelWarning, "block list update failed: "+err.Error())
@@ -125,8 +123,8 @@ func (b *BlockLists) Update(ctx context.Context) core.BlockListUpdateResult {
 	return result
 }
 
-func (b *BlockLists) updateLocked(ctx context.Context) (bool, error) {
-	if err := b.prepareLocked(); err != nil {
+func (b *BlockLists) update(ctx context.Context) (bool, error) {
+	if _, err := b.Prepare(); err != nil {
 		return false, err
 	}
 	data, err := b.fetch(ctx)
@@ -137,39 +135,55 @@ func (b *BlockLists) updateLocked(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("the downloaded list was refused: %w", err)
 	}
-	current := readSidecar(sidecarPath(b.Path()))
 	now := core.NewTimestamp(b.deps.Clock.Now())
-	if !core.NewerBlockList(list.Version, current.Version) {
-		current.CheckedAt = &now
-		return false, b.writeSidecar(current)
+	if !core.NewerBlockList(list.Version, b.Status().Version) {
+		return false, b.install("", func(sidecar *core.BlockListSidecar) { sidecar.CheckedAt = &now })
 	}
-	if err := b.compile(ctx, list.Entries); err != nil {
+	compiled, err := b.compile(ctx, list.Entries)
+	if err != nil {
 		return false, err
 	}
-	return true, b.writeSidecar(core.BlockListSidecar{
-		Name: current.Name, Homepage: current.Homepage, License: current.License,
-		Version: list.Version, Entries: len(list.Entries), UpdatedAt: &now, CheckedAt: &now,
+	defer os.Remove(compiled)
+	return true, b.install(compiled, func(sidecar *core.BlockListSidecar) {
+		*sidecar = core.BlockListSidecar{
+			Name: sidecar.Name, Homepage: sidecar.Homepage, License: sidecar.License,
+			Version: list.Version, Entries: len(list.Entries), UpdatedAt: &now, CheckedAt: &now,
+		}
 	})
 }
 
-// compile turns the entries into a .srs with the bundled sing-box and renames it over
-// the list in use.
-func (b *BlockLists) compile(ctx context.Context, entries []string) error {
+// install renames the compiled file over the list in use ("" keeps the list) and edits
+// its sidecar.
+func (b *BlockLists) install(compiled string, edit func(*core.BlockListSidecar)) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	sidecar := readSidecar(sidecarPath(b.Path()))
+	if compiled != "" {
+		if err := os.Rename(compiled, b.Path()); err != nil {
+			return fmt.Errorf("cannot replace the list: %w", err)
+		}
+	}
+	edit(&sidecar)
+	return b.writeSidecar(sidecar)
+}
+
+// compile turns the entries into a .srs with the bundled sing-box, beside the list in
+// use, and returns its path.
+func (b *BlockLists) compile(ctx context.Context, entries []string) (string, error) {
 	if !b.env.DevMode && b.deps.Binaries != nil {
 		if _, err := b.deps.Binaries.Validate(b.env.SingBoxPath()); err != nil {
-			return errors.New("refusing to run an untrusted sing-box")
+			return "", errors.New("refusing to run an untrusted sing-box")
 		}
 	}
 	source, err := core.BlockListSource(entries)
 	if err != nil {
-		return err
+		return "", err
 	}
 	sourcePath := filepath.Join(b.env.BlockListDir(), "block-ads.source.json")
 	compiled := b.Path() + ".new"
 	defer os.Remove(sourcePath)
-	defer os.Remove(compiled)
 	if err := core.WriteFileAtomic(sourcePath, source, 0o600); err != nil {
-		return err
+		return "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, blockListCompileTimeout)
 	defer cancel()
@@ -179,16 +193,16 @@ func (b *BlockLists) compile(ctx context.Context, entries []string) error {
 		WorkingDir: b.env.BlockListDir(),
 	})
 	if err != nil {
-		return fmt.Errorf("cannot run sing-box: %w", err)
+		return "", fmt.Errorf("cannot run sing-box: %w", err)
 	}
 	if !result.Succeeded() {
-		return fmt.Errorf("sing-box could not compile the list: %s", result.Output())
+		return "", fmt.Errorf("sing-box could not compile the list: %s", result.Output())
 	}
 	info, err := os.Stat(compiled)
 	if err != nil || info.Size() == 0 {
-		return errors.New("sing-box wrote no list")
+		return "", errors.New("sing-box wrote no list")
 	}
-	return os.Rename(compiled, b.Path())
+	return compiled, nil
 }
 
 func (b *BlockLists) writeSidecar(sidecar core.BlockListSidecar) error {
