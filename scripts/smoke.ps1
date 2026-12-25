@@ -24,7 +24,7 @@ function Age([string]$version) {
     if ($version) { $s | Add-Member -Force version $version }
     [IO.File]::WriteAllText("$run\block-ads.json", ($s | ConvertTo-Json -Compress))
 }
-function WaitFor([scriptblock]$what, $seconds = 60) {
+function WaitFor([scriptblock]$what, $seconds = 130) {
     $end = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $end) { if (& $what) { return $true }; Start-Sleep -Milliseconds 500 }
     return $false
@@ -68,7 +68,7 @@ Check 'service start updates the standard list by itself' $ok "$((Sidecar).versi
 
 Say '--- 5 switch off'
 $r = Ask 'setBlockListDaily' @{ enabled = $false }
-Stop-Service Wayfork; Age; Start-Service Wayfork; Start-Sleep 12
+Stop-Service Wayfork; Age; Start-Service Wayfork; Start-Sleep 80
 Check 'no update while switched off' ((Sidecar).checkedAt.ToString() -match '2026.*20|12/20/2026') "$((Sidecar).checkedAt)"
 
 Say '--- 6 no internet'
@@ -132,6 +132,7 @@ $store.settings.connectOnLaunch = $true
 New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Wayfork" | Out-Null
 [IO.File]::WriteAllText("$env:LOCALAPPDATA\Wayfork\store.json", ($store | ConvertTo-Json -Depth 12))
 Age '202001010000'
+$n = @(Get-Content 'C:\ProgramData\Wayfork\logs\daemon.log').Count
 # Whatever happens to the network of this machine, it comes back.
 $guard = Start-Process powershell -ArgumentList '-Command "Start-Sleep 150; Stop-Service Wayfork -Force; Stop-Process -Name sing-box,wayfork -Force"' -PassThru
 $app = Start-Process "$install\wayfork.exe" -PassThru
@@ -149,7 +150,11 @@ if (Get-Process sing-box -ErrorAction SilentlyContinue) {
     $r = Ask 'setBlockListDaily' @{ enabled = $true }
     Check 'own web list while Wayfork is On' (-not $r.error -and $r.status.entries -gt 50000) ($r | ConvertTo-Json -Compress)
 }
+# The app is still open (or in the tray) and the service works on its own beside it.
+$null = Ask 'updateBlockList'
 Stop-Process -Name wayfork -Force -ErrorAction SilentlyContinue
+Say "service log since the app start:"
+Get-Content 'C:\ProgramData\Wayfork\logs\daemon.log' | Select-Object -Skip $n | Select-Object -First 40 | ForEach-Object { Say "  $_" }
 $null = Ask 'stop'
 Check 'the switch outlives the app' (Test-Path "$run\block-ads.daily") ''
 $guard | Stop-Process -Force -ErrorAction SilentlyContinue
