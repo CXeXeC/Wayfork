@@ -65,37 +65,50 @@ void main() {
       final harness = await started(blocking(autoUpdate: false), list());
       final model = harness.model;
 
-      expect(await model.useCustomBlockList('http://a.example/l'), isNotNull);
-      expect(harness.fetchedLists, isEmpty);
+      expect(await model.useBlockListAddress('http://a.example/l'), isNotNull);
+      expect(harness.loadedLists, isEmpty);
 
       // The page of a file on GitHub becomes the file itself.
       expect(
-        await model.useCustomBlockList(
+        await model.useBlockListAddress(
           'https://github.com/o/r/blob/main/dir/list.txt',
         ),
         isNull,
       );
       const raw = 'https://raw.githubusercontent.com/o/r/main/dir/list.txt';
-      expect(model.settings.blockList.customURL, raw);
+      expect(model.settings.blockList.customSource, raw);
       expect(model.blockList.source, raw);
 
       await model.updateBlockList();
-      expect(harness.fetchedLists.map((url) => '$url'), [raw, raw]);
+      expect(harness.loadedLists, [raw, raw]);
 
       await model.useStandardBlockList();
-      expect(model.settings.blockList.customURL, isNull);
+      expect(model.settings.blockList.customSource, isNull);
       expect(model.blockList.source, isNull);
     },
   );
+
+  test('a file on this PC is used and read again on an update', () async {
+    final harness = await started(blocking(autoUpdate: false), list());
+    const path = r'C:\Lists\my list.txt';
+
+    expect(await harness.model.useBlockListFile(path), isNull);
+    await harness.model.updateBlockList();
+
+    expect(harness.model.settings.blockList.customSource, path);
+    expect(harness.loadedLists, [path, path]);
+  });
 
   test('a refused own list leaves the settings alone', () async {
     final harness = await started(blocking(autoUpdate: false), list());
     harness.service.blockListError = 'no usable entries';
 
-    final error = await harness.model.useCustomBlockList('https://a.example/l');
+    final error = await harness.model.useBlockListAddress(
+      'https://a.example/l',
+    );
 
     expect(error, 'no usable entries');
-    expect(harness.model.settings.blockList.customURL, isNull);
+    expect(harness.model.settings.blockList.customSource, isNull);
     expect(harness.model.blockListUpdateError, isNull);
   });
 

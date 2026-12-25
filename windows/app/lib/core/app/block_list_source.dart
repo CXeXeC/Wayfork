@@ -15,12 +15,12 @@ final class BlockListSourceException implements Exception {
   String toString() => message;
 }
 
-/// The user's own block list (F18): its address and the download. The app
-/// fetches it with the user's rights; the privileged service only gets the
-/// text, so it never opens an address a client chose.
+/// The user's own block list (F18): an https address or a file on this PC. The
+/// app loads it with the user's rights; the privileged service only gets the
+/// text, so it never opens an address or a path a client chose.
 abstract final class BlockListSource {
   static const maxURLLength = 2048;
-  static const maxBodyBytes = 16 << 20;
+  static const maxBodyBytes = 32 << 20;
   static const timeout = Duration(seconds: 60);
 
   /// Checks and normalizes an address; throws [BlockListSourceException].
@@ -58,6 +58,50 @@ abstract final class BlockListSource {
       host: 'raw.githubusercontent.com',
       pathSegments: [path[0], path[1], ...path.skip(3)],
     );
+  }
+
+  /// Whether a stored source is an address; anything else is a file path.
+  static bool isAddress(String source) => source.startsWith('https://');
+
+  /// Loads a stored source, whichever kind it is.
+  static Future<String> load(String source) =>
+      isAddress(source) ? fetch(parse(source)) : readFile(source);
+
+  static Future<String> readFile(String path) async {
+    final file = File(path);
+    try {
+      if (await file.length().timeout(timeout) > maxBodyBytes) {
+        throw const BlockListSourceException('the list is larger than 32 MB');
+      }
+      return decode(await file.readAsBytes().timeout(timeout));
+    } on PathNotFoundException {
+      throw const BlockListSourceException('the file was not found');
+    } on TimeoutException {
+      throw const BlockListSourceException('reading the file timed out');
+    } on FileSystemException catch (error) {
+      throw BlockListSourceException(
+        'the file cannot be read: ${error.osError?.message ?? error.message}',
+      );
+    }
+  }
+
+  /// UTF-8, or UTF-16 when the text says so — Notepad can save either.
+  static String decode(Uint8List bytes) {
+    if (bytes.length >= 2) {
+      final endian = switch ((bytes[0], bytes[1])) {
+        (0xFF, 0xFE) => Endian.little,
+        (0xFE, 0xFF) => Endian.big,
+        _ => null,
+      };
+      if (endian != null) {
+        final data = ByteData.sublistView(bytes);
+        return String.fromCharCodes([
+          for (var at = 2; at + 1 < bytes.length; at += 2)
+            data.getUint16(at, endian),
+        ]);
+      }
+    }
+    return utf8.decode(bytes, allowMalformed: true);
   }
 
   static Future<String> fetch(Uri url, {HttpClient? client}) async {
@@ -99,9 +143,9 @@ abstract final class BlockListSource {
     await for (final chunk in response) {
       bytes.add(chunk);
       if (bytes.length > maxBodyBytes) {
-        throw const BlockListSourceException('the list is larger than 16 MB');
+        throw const BlockListSourceException('the list is larger than 32 MB');
       }
     }
-    return utf8.decode(bytes.takeBytes(), allowMalformed: true);
+    return decode(bytes.takeBytes());
   }
 }

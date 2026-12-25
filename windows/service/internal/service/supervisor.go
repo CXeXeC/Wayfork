@@ -369,7 +369,7 @@ func (s *Supervisor) UpdateBlockList(ctx context.Context) core.BlockListUpdateRe
 	return s.blockLists.Update(ctx)
 }
 
-// SetCustomBlockList puts a list the app downloaded in use.
+// SetCustomBlockList puts a list the app loaded in use.
 func (s *Supervisor) SetCustomBlockList(ctx context.Context, list core.CustomBlockList) core.BlockListUpdateResult {
 	return s.blockLists.SetCustom(ctx, list)
 }

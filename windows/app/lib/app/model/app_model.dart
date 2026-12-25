@@ -64,8 +64,8 @@ part 'app_model_tunnels.dart';
 typedef HostResolve =
     Future<Map<String, List<String>>> Function(Iterable<String> hosts);
 
-/// Downloads the user's own block list (F18).
-typedef BlockListFetch = Future<String> Function(Uri url);
+/// Loads the user's own block list (F18) from its address or file.
+typedef BlockListLoad = Future<String> Function(String source);
 
 /// Single owner of the app state: store, runtime status, service state and
 /// the derived global state (docs/design/00-architecture.md, "Concurrency";
@@ -86,7 +86,7 @@ final class AppModel extends ChangeNotifier {
     this._systemDns = SystemDns.snapshot,
     this._localNetworks = LocalNetwork.current,
     this._appFiles = const IoAppFiles(),
-    this._fetchBlockList = BlockListSource.fetch,
+    this._loadBlockList = BlockListSource.load,
     Stream<void>? networkChanges,
     String? installDir,
     this.appVersion = WayforkVersion.app,
@@ -151,7 +151,7 @@ final class AppModel extends ChangeNotifier {
   final SystemDnsSnapshot Function() _systemDns;
   final List<LocalNetwork> Function() _localNetworks;
   final AppFiles _appFiles;
-  final BlockListFetch _fetchBlockList;
+  final BlockListLoad _loadBlockList;
   final String _installDirFallback;
   final RecoveryBackoff _recovery;
   final DateTime Function() _now;

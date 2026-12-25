@@ -11,6 +11,7 @@ import 'package:wayfork/app/ui/app_scope.dart';
 import 'package:wayfork/app/ui/backup_dialogs.dart';
 import 'package:wayfork/app/ui/widgets/components.dart';
 import 'package:wayfork/core/app/import_export.dart';
+import 'package:wayfork/core/app/block_list_source.dart';
 import 'package:wayfork/core/app/feature_text.dart';
 import 'package:wayfork/core/app/status_text.dart';
 import 'package:wayfork/core/ipc/payloads.dart';
@@ -301,7 +302,7 @@ class _GeneralPageState extends State<GeneralPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _BlockingSection(model: model),
+                  _BlockingSection(model: model, picker: widget.picker),
                   _Section(
                     title: 'Startup',
                     children: [
@@ -696,12 +697,27 @@ class _SettingRow extends StatelessWidget {
 
 String _levelTitle(LogLevel level) => StatusText.logDetailName(level);
 
-/// General › Blocking (F18): the switch with its one-line hint, and the
-/// *Never block* chips.
+/// Where the block list comes from (F18).
+enum _ListKind {
+  standard,
+  address,
+  file;
+
+  /// The kind of a stored `customSource`.
+  static _ListKind of(String? source) => switch (source) {
+    null => standard,
+    final source when BlockListSource.isAddress(source) => address,
+    _ => file,
+  };
+}
+
+/// General › Blocking (F18): the switch with its one-line hint, the list and
+/// its updates, and the *Never block* chips.
 class _BlockingSection extends StatefulWidget {
-  const _BlockingSection({required this.model});
+  const _BlockingSection({required this.model, required this.picker});
 
   final AppModel model;
+  final FilePicker picker;
 
   @override
   State<_BlockingSection> createState() => _BlockingSectionState();
@@ -712,32 +728,47 @@ class _BlockingSectionState extends State<_BlockingSection> {
   String? _error;
 
   late final _listURL = TextEditingController(
-    text: widget.model.settings.blockList.customURL,
+    text: _storedKind == _ListKind.address ? _storedSource : '',
   );
   String? _listError;
 
-  /// Which list the box shows. Kept here: picking *Your own* has to open the
-  /// field before there is an address to store.
-  late bool _customList = widget.model.settings.blockList.customURL != null;
+  /// Which kind the box shows. Kept here: picking an own list has to open its
+  /// row before there is a source to store.
+  late var _listKind = _storedKind;
 
-  void _chooseList({required bool custom}) {
+  String? get _storedSource => widget.model.settings.blockList.customSource;
+  _ListKind get _storedKind => _ListKind.of(_storedSource);
+
+  void _chooseKind(_ListKind kind) {
     setState(() {
-      _customList = custom;
+      _listKind = kind;
       _listError = null;
     });
-    if (!custom) unawaited(widget.model.useStandardBlockList());
+    if (kind == _ListKind.standard) {
+      unawaited(widget.model.useStandardBlockList());
+    }
   }
 
-  Future<void> _useList() async {
+  Future<void> _useAddress() async {
+    await _use(() => widget.model.useBlockListAddress(_listURL.text));
+    if (mounted && _listError == null) _listURL.text = _storedSource ?? '';
+  }
+
+  Future<void> _chooseFile() async {
+    // Any file: hosts files have no extension.
+    final path = await widget.picker.openFile(
+      label: 'All files',
+      extensions: const [],
+      confirmButtonText: 'Use this list',
+    );
+    if (path == null || !mounted) return;
+    await _use(() => widget.model.useBlockListFile(path));
+  }
+
+  Future<void> _use(Future<String?> Function() install) async {
     setState(() => _listError = null);
-    final message = await widget.model.useCustomBlockList(_listURL.text);
-    if (!mounted) return;
-    setState(() {
-      _listError = message;
-      if (message == null) {
-        _listURL.text = widget.model.settings.blockList.customURL ?? '';
-      }
-    });
+    final message = await install();
+    if (mounted) setState(() => _listError = message);
   }
 
   @override
@@ -788,18 +819,28 @@ class _BlockingSectionState extends State<_BlockingSection> {
         _SettingRow(
           label: 'List to use',
           hint: BlockListText.sourceHint,
-          child: ComboBox<bool>(
-            value: _customList,
+          child: ComboBox<_ListKind>(
+            value: _listKind,
             items: const [
-              ComboBoxItem(value: false, child: Text('Standard (oisd small)')),
-              ComboBoxItem(value: true, child: Text('Your own…')),
+              ComboBoxItem(
+                value: _ListKind.standard,
+                child: Text('Standard (oisd small)'),
+              ),
+              ComboBoxItem(
+                value: _ListKind.address,
+                child: Text('Your own, from the web'),
+              ),
+              ComboBoxItem(
+                value: _ListKind.file,
+                child: Text('Your own, from a file'),
+              ),
             ],
             onChanged: info.isAvailable && !model.isUpdatingBlockList
-                ? (custom) => _chooseList(custom: custom ?? false)
+                ? (kind) => _chooseKind(kind ?? _ListKind.standard)
                 : null,
           ),
         ),
-        if (_customList)
+        if (_listKind != _ListKind.standard)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Column(
@@ -808,19 +849,31 @@ class _BlockingSectionState extends State<_BlockingSection> {
                 Row(
                   children: [
                     Expanded(
-                      child: TextBox(
-                        key: const ValueKey('block-list-address'),
-                        controller: _listURL,
-                        placeholder: 'https://… address of the list',
-                        onSubmitted: (_) => unawaited(_useList()),
-                      ),
+                      child: _listKind == _ListKind.address
+                          ? TextBox(
+                              key: const ValueKey('block-list-address'),
+                              controller: _listURL,
+                              placeholder: 'https://… address of the list',
+                              onSubmitted: (_) => unawaited(_useAddress()),
+                            )
+                          : MonoText(
+                              _storedKind == _ListKind.file
+                                  ? _storedSource!
+                                  : 'No file chosen',
+                            ),
                     ),
                     const SizedBox(width: 6),
                     Button(
-                      onPressed: model.isUpdatingBlockList
+                      onPressed: !model.canUpdateBlockList
                           ? null
-                          : () => unawaited(_useList()),
-                      child: const Text('Use this list'),
+                          : _listKind == _ListKind.address
+                          ? () => unawaited(_useAddress())
+                          : () => unawaited(_chooseFile()),
+                      child: Text(
+                        _listKind == _ListKind.address
+                            ? 'Use this list'
+                            : 'Choose file…',
+                      ),
                     ),
                   ],
                 ),
@@ -832,11 +885,11 @@ class _BlockingSectionState extends State<_BlockingSection> {
                       color: theme.resources.systemFillColorCritical,
                     ),
                   )
-                else if (settings.blockList.customURL == null)
+                else if (_storedKind != _listKind)
                   const Padding(
                     padding: EdgeInsets.only(top: 4),
                     child: SecondaryText(
-                      'The standard list stays in use until yours is loaded',
+                      'The current list stays in use until yours is loaded',
                     ),
                   ),
               ],

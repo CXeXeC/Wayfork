@@ -19,7 +19,7 @@ const BlockListURL = "https://raw.githubusercontent.com/sjhgvr/oisd/main/domains
 // Limits of a downloaded list. A file outside them is not the list we expect (an error
 // page, a truncated transfer, a format change) and the current list stays.
 const (
-	MaxBlockListBytes   = 16 << 20
+	MaxBlockListBytes   = 32 << 20
 	MinBlockListEntries = 10_000
 	MaxBlockListEntries = 1_000_000
 )
@@ -33,7 +33,7 @@ type BlockListSidecar struct {
 	Commit   string `json:"commit,omitempty"`
 	Version  string `json:"version,omitempty"`
 	Entries  int    `json:"entries,omitempty"`
-	// Source is the address of the user's own list; empty for the standard one.
+	// Source is the address or path of the user's own list; empty for the standard one.
 	Source string `json:"source,omitempty"`
 	// Skipped counts the lines of a user's list that cannot be applied to host names.
 	Skipped int `json:"skipped,omitempty"`
@@ -181,11 +181,12 @@ type BlockListStatus struct {
 	BlockListSidecar
 }
 
-// CustomBlockList are the params of `setCustomBlockList`: a list the app downloaded with
-// the user's own rights. The service never opens the address, it only remembers it.
+// CustomBlockList are the params of `setCustomBlockList`: a list the app loaded with
+// the user's own rights. The service never opens the source, it only remembers it.
 type CustomBlockList struct {
-	URL  string `json:"url"`
-	Text string `json:"text"`
+	// Source is an https address or a path on this PC, as the settings store it.
+	Source string `json:"source"`
+	Text   string `json:"text"`
 }
 
 // BlockListUpdateResult answers `updateBlockList` and `setCustomBlockList`. On failure Error says why and Status

@@ -72,7 +72,7 @@ final class BlockListInfo {
   /// When the service last looked for a newer list successfully.
   final DateTime? checkedAt;
 
-  /// The address of the user's own list; null for the standard one.
+  /// The address or path of the user's own list; null for the standard one.
   final String? source;
 
   /// Lines of the user's own list that say nothing about whole sites.
@@ -127,7 +127,7 @@ abstract final class BlockListText {
     required bool isUpdating,
     required String? error,
   }) {
-    if (isUpdating) return 'Downloading the list…';
+    if (isUpdating) return 'Loading the list…';
     if (error != null) return 'Update failed, the old list stays — $error';
     final checkedAt = info.checkedAt;
     if (checkedAt == null) return 'Not checked for a newer list yet';

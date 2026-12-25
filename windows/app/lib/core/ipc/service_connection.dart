@@ -222,12 +222,12 @@ final class ServiceConnection {
       _blockListUpdate(await call(ServiceMethod.updateBlockList));
 
   Future<BlockListUpdateResult> setCustomBlockList({
-    required String url,
+    required String source,
     required String text,
   }) async => _blockListUpdate(
     await call(
       ServiceMethod.setCustomBlockList,
-      params: {'url': url, 'text': text},
+      params: {'source': source, 'text': text},
     ),
   );
 

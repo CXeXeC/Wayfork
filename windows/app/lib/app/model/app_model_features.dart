@@ -232,7 +232,7 @@ extension AppModelFeatures on AppModel {
     final wanted = settings.blockList;
     if (!wanted.isEnabled || _shuttingDown) return;
     final current = _serviceBlockList;
-    if (current == null || current.source == wanted.customURL) {
+    if (current == null || current.source == wanted.customSource) {
       if (!wanted.autoUpdate) return;
       final checkedAt = current?.checkedAt;
       // `abs`: a check dated in the future (the clock was wrong) must not put
@@ -249,23 +249,30 @@ extension AppModelFeatures on AppModel {
   /// *Update now*. The list is downloaded, checked and swapped; on any failure
   /// the old one stays.
   Future<void> updateBlockList() =>
-      _installBlockList(settings.blockList.customURL);
+      _installBlockList(settings.blockList.customSource);
 
-  /// Switches to the list at [input] once it was downloaded and accepted.
-  /// Returns an error message, or null when it is in use.
-  Future<String?> useCustomBlockList(String input) async {
+  /// Switches to the list at the address [input] once it was downloaded and
+  /// accepted. Returns an error message, or null when it is in use.
+  Future<String?> useBlockListAddress(String input) async {
     final String url;
     try {
       url = BlockListSource.parse(input).toString();
     } on BlockListSourceException catch (error) {
       return error.message;
     }
+    return _useOwnBlockList(url);
+  }
+
+  /// The same for a file on this PC.
+  Future<String?> useBlockListFile(String path) => _useOwnBlockList(path);
+
+  Future<String?> _useOwnBlockList(String source) async {
     if (!canUpdateBlockList) {
       return _updatingBlockList
           ? 'An update is running, try again in a moment'
           : 'The Wayfork service is not connected';
     }
-    await _installBlockList(url);
+    await _installBlockList(source);
     if (_blockListError case final error?) {
       // The field shows it; the list in use has no problem.
       _blockListError = null;
@@ -274,7 +281,7 @@ extension AppModelFeatures on AppModel {
     }
     await updateSettings(
       (settings) => settings.copyWith(
-        blockList: settings.blockList.copyWith(customURL: url),
+        blockList: settings.blockList.copyWith(customSource: source),
       ),
     );
     return null;
@@ -282,26 +289,26 @@ extension AppModelFeatures on AppModel {
 
   /// Back to the list Wayfork ships and updates.
   Future<void> useStandardBlockList() async {
-    if (settings.blockList.customURL == null) return;
+    if (settings.blockList.customSource == null) return;
     await updateSettings(
       (settings) => settings.copyWith(
-        blockList: settings.blockList.copyWith(clearCustomURL: true),
+        blockList: settings.blockList.copyWith(clearCustomSource: true),
       ),
     );
     await updateBlockList();
   }
 
-  Future<void> _installBlockList(String? customURL) async {
+  Future<void> _installBlockList(String? customSource) async {
     if (!canUpdateBlockList) return;
     _updatingBlockList = true;
     _blockListError = null;
     _changed();
     try {
-      final result = customURL == null
+      final result = customSource == null
           ? await _client.updateBlockList()
           : await _client.setCustomBlockList(
-              url: customURL,
-              text: await _fetchBlockList(BlockListSource.parse(customURL)),
+              source: customSource,
+              text: await _loadBlockList(customSource),
             );
       if (result.info.isAvailable) _serviceBlockList = result.info;
       _blockListError = result.error;

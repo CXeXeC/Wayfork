@@ -20,7 +20,7 @@ var adblockRule = regexp.MustCompile(`^(@@)?(\|\|?)([^/^|$*:]+)\^\|?(\$important
 func ParseCustomBlockList(text string) (ParsedBlockList, error) {
 	var list ParsedBlockList
 	if len(text) > MaxBlockListBytes {
-		return list, errors.New("the list is larger than 16 MB")
+		return list, errors.New("the list is larger than 32 MB")
 	}
 	text = strings.TrimSpace(strings.TrimPrefix(text, "\ufeff"))
 	if strings.HasPrefix(text, "<") {

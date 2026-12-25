@@ -142,8 +142,8 @@ func (b *BlockLists) result(changed bool, err error) core.BlockListUpdateResult 
 }
 
 func (b *BlockLists) setCustom(ctx context.Context, custom core.CustomBlockList) (bool, error) {
-	if custom.URL == "" {
-		return false, errors.New("the list has no address")
+	if custom.Source == "" {
+		return false, errors.New("the list has no source")
 	}
 	if _, err := b.Prepare(); err != nil {
 		return false, err
@@ -154,7 +154,7 @@ func (b *BlockLists) setCustom(ctx context.Context, custom core.CustomBlockList)
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(custom.Text)))
 	now := core.NewTimestamp(b.deps.Clock.Now())
-	if current := b.Status(); current.Source == custom.URL && current.Digest == digest {
+	if current := b.Status(); current.Source == custom.Source && current.Digest == digest {
 		return false, b.install("", func(sidecar *core.BlockListSidecar) { sidecar.CheckedAt = &now })
 	}
 	compiled, err := b.compile(ctx, list)
@@ -164,7 +164,7 @@ func (b *BlockLists) setCustom(ctx context.Context, custom core.CustomBlockList)
 	defer os.Remove(compiled)
 	return true, b.install(compiled, func(sidecar *core.BlockListSidecar) {
 		*sidecar = core.BlockListSidecar{
-			Source: custom.URL, Digest: digest, Entries: list.Count(), Skipped: list.Skipped,
+			Source: custom.Source, Digest: digest, Entries: list.Count(), Skipped: list.Skipped,
 			UpdatedAt: &now, CheckedAt: &now,
 		}
 	})

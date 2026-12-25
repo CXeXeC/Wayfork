@@ -1286,13 +1286,15 @@ Design in [02-ux.md](02-ux.md) § Variant C, [01-data-model.md](01-data-model.md
   brings a newer version. Plans still name the installed path; the service points the
   checked config at its copy, and sing-box's file watcher picks up a replacement. The app
   schedules the daily check (hourly timer, due 24 h after the last successful check).
-- **Own block list**: `settings.blockList.customURL` (omitted when unset). The app downloads
-  it with the user's rights (https only, 60 s, 16 MB) and sends `setCustomBlockList {url,
-  text}`; the `LocalSystem` service never opens an address a client chose. Formats are
+- **Own block list**: `settings.blockList.customSource` (omitted when unset), an `https://`
+  address or a file path. The app loads it with the user's rights (60 s, 32 MB; files also
+  as UTF-16) and sends `setCustomBlockList {source, text}`; the `LocalSystem` service never
+  opens an address or a path a client chose. At most 1,000,000 entries; compiling 866,000
+  takes about 7 s and 825 MB, sing-box then holds them in some 15 MB (Linux, 1.14.9). Formats are
   recognised per line: `example.com` / `*.example.com` and `||example.com^` block the
   subtree, hosts lines (`0.0.0.0 example.com`) the exact host, `@@` rules become an inverted
   rule. Single labels, IP addresses, paths and rules with modifiers other than `$important`
-  are skipped and counted. The sidecar keeps the address and a digest; an upgrade does not
+  are skipped and counted. The sidecar keeps the source and a digest; an upgrade does not
   replace an own list, and going back to the standard one starts from the installed file.
 - **Probe (WM10)**: a new pipe request `probe` mirroring the XPC call; the Rules page's
   tester line is the Windows twin of 07-rule-testing.md once L2 lands there (the tester

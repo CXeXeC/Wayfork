@@ -213,7 +213,7 @@ final class BlockListSettings {
     this.isEnabled = false,
     this.exceptions = const [],
     this.autoUpdate = true,
-    this.customURL,
+    this.customSource,
   });
 
   factory BlockListSettings.fromJson(Map<String, Object?> json) {
@@ -221,7 +221,7 @@ final class BlockListSettings {
     return BlockListSettings(
       isEnabled: _boolOr(json, 'isEnabled', false),
       autoUpdate: _boolOr(json, 'autoUpdate', true),
-      customURL: json['customURL'] as String?,
+      customSource: json['customSource'] as String?,
       exceptions: exceptions == null
           ? const []
           : (exceptions is List<Object?>
@@ -239,28 +239,30 @@ final class BlockListSettings {
   /// Look for a newer list once a day while the switch is on.
   final bool autoUpdate;
 
-  /// The address of the user's own list; null for the standard one.
-  final String? customURL;
+  /// The https address or file path of the user's own list; null for the
+  /// standard one.
+  final String? customSource;
 
-  // `autoUpdate` and `customURL` are written only when not default, so stores stay as they were.
+  // `autoUpdate` and `customSource` are written only when not default, so
+  // stores stay as they were.
   Map<String, Object?> toJson() => {
     'isEnabled': isEnabled,
     'exceptions': exceptions,
     if (!autoUpdate) 'autoUpdate': false,
-    'customURL': ?customURL,
+    'customSource': ?customSource,
   };
 
   BlockListSettings copyWith({
     bool? isEnabled,
     List<String>? exceptions,
     bool? autoUpdate,
-    String? customURL,
-    bool clearCustomURL = false,
+    String? customSource,
+    bool clearCustomSource = false,
   }) => BlockListSettings(
     isEnabled: isEnabled ?? this.isEnabled,
     exceptions: exceptions ?? this.exceptions,
     autoUpdate: autoUpdate ?? this.autoUpdate,
-    customURL: clearCustomURL ? null : customURL ?? this.customURL,
+    customSource: clearCustomSource ? null : customSource ?? this.customSource,
   );
 
   @override
@@ -268,14 +270,14 @@ final class BlockListSettings {
       other is BlockListSettings &&
       isEnabled == other.isEnabled &&
       autoUpdate == other.autoUpdate &&
-      customURL == other.customURL &&
+      customSource == other.customSource &&
       const ListEquality<String>().equals(exceptions, other.exceptions);
 
   @override
   int get hashCode => Object.hash(
     isEnabled,
     autoUpdate,
-    customURL,
+    customSource,
     const ListEquality<String>().hash(exceptions),
   );
 }

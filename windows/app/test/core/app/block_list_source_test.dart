@@ -50,4 +50,32 @@ void main() {
       ),
     );
   });
+
+  test('a file is read as UTF-8 or UTF-16, a missing one is named', () async {
+    final directory = await Directory.systemTemp.createTemp('wayfork-list');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/hosts');
+
+    await file.writeAsString('ads.example\n');
+    expect(await BlockListSource.load(file.path), 'ads.example\n');
+
+    const text = 'ads.example\r\n';
+    await file.writeAsBytes([
+      0xFF,
+      0xFE,
+      for (final unit in text.codeUnits) ...[unit & 0xFF, unit >> 8],
+    ]);
+    expect(await BlockListSource.load(file.path), text);
+
+    await expectLater(
+      BlockListSource.load('${directory.path}/gone.txt'),
+      throwsA(
+        isA<BlockListSourceException>().having(
+          (error) => error.message,
+          'message',
+          'the file was not found',
+        ),
+      ),
+    );
+  });
 }

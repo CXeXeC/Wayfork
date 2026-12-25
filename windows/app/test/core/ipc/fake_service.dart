@@ -119,7 +119,10 @@ final class FakeServiceConnection {
         service.blockListUpdates += 1;
         final params = message['params'] as Map<String, Object?>?;
         if (service.blockListError == null) {
-          service.blockList = {...service.blockList, 'source': ?params?['url']};
+          service.blockList = {
+            ...service.blockList,
+            'source': ?params?['source'],
+          };
           if (params == null) service.blockList.remove('source');
         }
         result = {

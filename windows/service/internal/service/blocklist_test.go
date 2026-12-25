@@ -196,11 +196,11 @@ func TestBlockListWithoutTheInstalledFileIsUnavailable(t *testing.T) {
 
 func TestCustomBlockListAndBack(t *testing.T) {
 	lists, runner := newTestBlockLists(t)
-	custom := core.CustomBlockList{URL: "https://lists.example/a.txt", Text: "0.0.0.0 ads.example\nodd line\n"}
+	custom := core.CustomBlockList{Source: "https://lists.example/a.txt", Text: "0.0.0.0 ads.example\nodd line\n"}
 
 	result := lists.SetCustom(context.Background(), custom)
 
-	if !result.Changed || result.Status.Source != custom.URL || result.Status.Entries != 1 || result.Status.Skipped != 1 {
+	if !result.Changed || result.Status.Source != custom.Source || result.Status.Entries != 1 || result.Status.Skipped != 1 {
 		t.Fatalf("result %+v", result)
 	}
 	if again := lists.SetCustom(context.Background(), custom); again.Changed || again.Error != "" {
@@ -208,17 +208,17 @@ func TestCustomBlockListAndBack(t *testing.T) {
 	}
 	// An upgrade brings a newer standard list; the user's choice stays.
 	install(t, lists.env, "upgraded", "209901010000")
-	if status := lists.Status(); status.Source != custom.URL {
+	if status := lists.Status(); status.Source != custom.Source {
 		t.Errorf("upgrade replaced the custom list: %+v", status)
 	}
 	// A broken download keeps the custom list.
 	for _, text := range []string{"<html>", ""} {
-		if broken := lists.SetCustom(context.Background(), core.CustomBlockList{URL: custom.URL, Text: text}); broken.Error == "" || broken.Status.Entries != 1 {
+		if broken := lists.SetCustom(context.Background(), core.CustomBlockList{Source: custom.Source, Text: text}); broken.Error == "" || broken.Status.Entries != 1 {
 			t.Errorf("broken list: %+v", broken)
 		}
 	}
 	runner.fails = true
-	if failed := lists.SetCustom(context.Background(), core.CustomBlockList{URL: custom.URL, Text: "b.example"}); failed.Error == "" || failed.Status.Entries != 1 {
+	if failed := lists.SetCustom(context.Background(), core.CustomBlockList{Source: custom.Source, Text: "b.example"}); failed.Error == "" || failed.Status.Entries != 1 {
 		t.Errorf("compile failure: %+v", failed)
 	}
 	// Back to the standard list works without a network.

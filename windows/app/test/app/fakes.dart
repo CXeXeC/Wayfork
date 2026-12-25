@@ -144,8 +144,8 @@ final class Harness {
       },
       systemDns: () => dns,
       localNetworks: () => const [],
-      fetchBlockList: (url) async {
-        fetchedLists.add(url);
+      loadBlockList: (source) async {
+        loadedLists.add(source);
         return '0.0.0.0 ads.example';
       },
       networkChanges: networkChanges.stream,
@@ -170,7 +170,7 @@ final class Harness {
   final LogCenter logs;
   final networkChanges = StreamController<void>.broadcast();
   final resolvable = <String>{'vpn.example.com'};
-  final fetchedLists = <Uri>[];
+  final loadedLists = <String>[];
   SystemDnsSnapshot dns = SystemDnsSnapshot(
     const ['192.168.1.1', '1.1.1.1'],
     '192.168.1.1',

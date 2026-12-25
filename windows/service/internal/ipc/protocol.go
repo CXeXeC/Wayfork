@@ -108,7 +108,7 @@ type Handler interface {
 	GetBlockList(ctx context.Context) core.BlockListStatus
 	// UpdateBlockList downloads a newer block list from the service's own fixed URL.
 	UpdateBlockList(ctx context.Context) core.BlockListUpdateResult
-	// SetCustomBlockList checks, compiles and uses a list the app downloaded.
+	// SetCustomBlockList checks, compiles and uses a list the app loaded.
 	SetCustomBlockList(ctx context.Context, list core.CustomBlockList) core.BlockListUpdateResult
 	// Subscribe registers the connection's sink for pushes until Unsubscribe.
 	Subscribe(ctx context.Context, sink Sink) core.ApplyResult
