@@ -42,12 +42,17 @@ class _BlockListRowsState extends State<_BlockListRows> {
   /// The stored source this state was last lined up with.
   String? _seenSource;
 
+  /// The service updates the list on its own; this only shows it.
+  Timer? _refresh;
+
   @override
   void initState() {
     super.initState();
     _seenSource = _storedSource;
-    // The service may have updated the list on its own.
     unawaited(widget.model.refreshBlockList());
+    _refresh = Timer.periodic(const Duration(minutes: 1), (_) {
+      unawaited(widget.model.refreshBlockList());
+    });
   }
 
   /// An import can bring another source while the page is open.
@@ -96,6 +101,7 @@ class _BlockListRowsState extends State<_BlockListRows> {
 
   @override
   void dispose() {
+    _refresh?.cancel();
     _listURL.dispose();
     super.dispose();
   }

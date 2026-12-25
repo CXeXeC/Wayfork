@@ -110,4 +110,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<TextBox>(address).controller?.text, imported);
   });
+
+  testWidgets('the page follows what the service updated on its own', (
+    tester,
+  ) async {
+    final app = await boot(tester);
+    app.service.blockList = {'available': true, 'entries': 3};
+    await tester.pumpWidget(page(app).widget);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Not checked for a newer list yet'), findsOneWidget);
+
+    app.service.blockList = {
+      ...app.service.blockList,
+      'checkedAt': '2026-12-25T12:00:00Z',
+    };
+    await tester.pump(const Duration(minutes: 1));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Last checked 2026-12-25'), findsOneWidget);
+  });
 }

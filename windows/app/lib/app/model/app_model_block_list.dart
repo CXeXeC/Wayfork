@@ -9,22 +9,12 @@ extension AppModelBlockList on AppModel {
   /// The list in use as the service reported it, else what this build ships.
   BlockListInfo get blockList => _serviceBlockList ?? _installedBlockList;
 
-  // Hourly, so the page follows what the service did on its own.
-  void _scheduleBlockListSync() {
-    _blockListTimer?.cancel();
-    _blockListTimer = Timer.periodic(const Duration(hours: 1), (_) {
-      unawaited(syncBlockList());
-    });
-  }
-
-  Future<void> setBlockListAutoUpdate({required bool enabled}) async {
-    await updateSettings(
-      (settings) => settings.copyWith(
-        blockList: settings.blockList.copyWith(autoUpdate: enabled),
-      ),
-    );
-    unawaited(syncBlockList());
-  }
+  Future<void> setBlockListAutoUpdate({required bool enabled}) =>
+      updateSettings(
+        (settings) => settings.copyWith(
+          blockList: settings.blockList.copyWith(autoUpdate: enabled),
+        ),
+      );
 
   /// The settings name a file on this PC, which has no daily update.
   bool get blockListIsFile => switch (settings.blockList.customSource) {
@@ -55,9 +45,10 @@ extension AppModelBlockList on AppModel {
     }
   }
 
-  /// Lines the service up with the settings: whether it updates the list daily
-  /// — it does so on its own from then on, with the window or the app closed
-  /// too — and which list it uses, which an import can change.
+  /// Lines the service up with the settings when it connects and when they
+  /// change: whether it updates the list daily — it does so on its own from then
+  /// on, with the window or the app closed too — and which list it uses, which
+  /// an import can change.
   Future<void> syncBlockList() async {
     await refreshBlockList();
     if (!_client.isConnected || _shuttingDown) return;

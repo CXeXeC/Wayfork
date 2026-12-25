@@ -52,8 +52,8 @@ func CheckBlockListAddress(address string) error {
 var ErrLocalBlockListAddress = errors.New("lists in the local network are only updated with Update now")
 
 var (
-	// fakeIPRange is what sing-box answers for names while Wayfork is On (docs/design/
-	// 03-routing.md): the real address is not known here then.
+	// fakeIPRange is what sing-box answers for names it routes through a tunnel (docs/design/
+	// 03-routing.md): the real address is only known at the other end.
 	fakeIPRange = netip.MustParsePrefix("198.18.0.0/15")
 	// sharedRange is carrier-grade NAT, also used by overlay networks.
 	sharedRange = netip.MustParsePrefix("100.64.0.0/10")

@@ -21,6 +21,8 @@ const (
 	blockListDownloadTimeout = 60 * time.Second
 	blockListCompileTimeout  = 60 * time.Second
 	renameRetryDelay         = 200 * time.Millisecond
+	// blockListFirstCheck leaves the network a moment after a boot.
+	blockListFirstCheck = time.Minute
 	// blockListCheckInterval: how often the service looks whether an update is due. Hourly,
 	// so a failed attempt is retried and a sleeping PC catches up.
 	blockListCheckInterval = time.Hour
@@ -157,15 +159,17 @@ func (b *BlockLists) Update(ctx context.Context) core.BlockListUpdateResult {
 }
 
 // KeepUpdated is the daily update: it runs until ctx ends, with or without the app and
-// whether Wayfork is On or Off. A PC that was off catches up at the service start.
+// whether Wayfork is On or Off. A PC that was off catches up after the service start.
 func (b *BlockLists) KeepUpdated(ctx context.Context) {
+	wait := blockListFirstCheck
 	for {
-		b.updateIfDue(ctx)
 		select {
 		case <-ctx.Done():
 			return
-		case <-b.deps.Clock.After(blockListCheckInterval):
+		case <-b.deps.Clock.After(wait):
 		}
+		b.updateIfDue(ctx)
+		wait = blockListCheckInterval
 	}
 }
 
@@ -221,6 +225,8 @@ func (b *BlockLists) dailyPath() string { return b.env.RunPath(core.BlockListDai
 func (b *BlockLists) daily() bool { return fileExists(b.dailyPath()) }
 
 func (b *BlockLists) storeDaily(enabled bool) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	switch {
 	case enabled == b.daily():
 		return nil
@@ -417,18 +423,18 @@ func (s *Supervisor) GetBlockList(context.Context) core.BlockListStatus {
 }
 
 // UpdateBlockList downloads and installs a newer block list. It runs beside apply: the
-// file is replaced atomically and sing-box reloads it on its own.
+// file is replaced atomically and sing-box reloads it on its own. Like the two below it
+// goes on when the app disconnects meanwhile.
 func (s *Supervisor) UpdateBlockList(ctx context.Context) core.BlockListUpdateResult {
-	return s.blockLists.Update(ctx)
+	return s.blockLists.Update(context.WithoutCancel(ctx))
 }
 
 // SetCustomBlockList puts a list the app loaded in use.
 func (s *Supervisor) SetCustomBlockList(ctx context.Context, list core.CustomBlockList) core.BlockListUpdateResult {
-	return s.blockLists.SetCustom(ctx, list)
+	return s.blockLists.SetCustom(context.WithoutCancel(ctx), list)
 }
 
-// SetBlockListDaily turns the daily update on or off. An update that is due goes on when
-// the app disconnects meanwhile.
+// SetBlockListDaily turns the daily update on or off.
 func (s *Supervisor) SetBlockListDaily(ctx context.Context, daily core.BlockListDaily) core.BlockListUpdateResult {
 	return s.blockLists.SetDaily(context.WithoutCancel(ctx), daily.Enabled)
 }
