@@ -86,8 +86,18 @@ abstract final class BlockListSource {
     }
   }
 
-  /// UTF-8, or UTF-16 when the text says so — Notepad can save either.
+  /// UTF-8, or UTF-16 when the text says so — Notepad can save either. Anything
+  /// that is not text (an archive, a picture) is refused here: escaped for the
+  /// pipe it could outgrow the message limit and cost the connection.
   static String decode(Uint8List bytes) {
+    final text = _decode(bytes);
+    if (text.contains('\u0000')) {
+      throw const BlockListSourceException('this is not a text file');
+    }
+    return text;
+  }
+
+  static String _decode(Uint8List bytes) {
     if (bytes.length >= 2) {
       final endian = switch ((bytes[0], bytes[1])) {
         (0xFF, 0xFE) => Endian.little,

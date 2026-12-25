@@ -76,17 +76,37 @@ func TestRenameTriesAgain(t *testing.T) {
 	}
 }
 
+// Turn Off cleans up run\ while an update may be compiling there.
+func TestTurnOffDoesNotBreakARunningUpdate(t *testing.T) {
+	supervisor, _, _, _, _, env := newTestSupervisor(t)
+	install(t, env, "installed", "202609150000")
+	lists := supervisor.blockLists
+	lists.deps.Processes = &compiler{after: func() { supervisor.Stop(context.Background()) }}
+	lists.fetch = func(context.Context) ([]byte, error) { return downloaded("202612251240"), nil }
+
+	result := lists.Update(context.Background())
+	if result.Error != "" || !result.Changed || result.Status.Version != "202612251240" {
+		t.Errorf("%+v", result)
+	}
+}
+
 // compiler stands in for `sing-box rule-set compile`.
 type compiler struct {
 	ProcessRunner
 	fails bool
+	// after runs once the compiled file is written.
+	after func()
 }
 
 func (c *compiler) Run(_ context.Context, spec ProcessSpec) (CommandResult, error) {
 	if c.fails {
 		return CommandResult{ExitCode: 1, Lines: []string{"bad rule-set"}}, nil
 	}
-	return CommandResult{}, os.WriteFile(spec.Args[3], []byte("compiled "+filepath.Base(spec.Args[4])), 0o600)
+	err := os.WriteFile(spec.Args[3], []byte("compiled "+filepath.Base(spec.Args[4])), 0o600)
+	if c.after != nil {
+		c.after()
+	}
+	return CommandResult{}, err
 }
 
 func downloaded(version string) []byte {

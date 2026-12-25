@@ -138,6 +138,19 @@ void main() {
     ]);
     expect(await BlockListSource.load(file.path), text);
 
+    // The first bytes of a ZIP archive.
+    await file.writeAsBytes([0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+    await expectLater(
+      BlockListSource.load(file.path),
+      throwsA(
+        isA<BlockListSourceException>().having(
+          (error) => error.message,
+          'message',
+          'this is not a text file',
+        ),
+      ),
+    );
+
     await expectLater(
       BlockListSource.load('${directory.path}/gone.txt'),
       throwsA(

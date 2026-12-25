@@ -2,6 +2,9 @@ package core
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -13,6 +16,22 @@ func listText(version string, entries int) string {
 		fmt.Fprintf(&text, "ad%d.example.com\n", i)
 	}
 	return text.String()
+}
+
+// The build pins one commit of the list; updates follow the same file on `main`. A new
+// list in versions.env needs a new BlockListURL too.
+func TestBlockListURLMatchesThePinnedList(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(fixturesRoot(t), "..", "scripts", "versions.env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := regexp.MustCompile(`(?m)^BLOCKLIST_URL=(\S+)`).FindStringSubmatch(string(data))
+	if pinned == nil {
+		t.Fatal("no BLOCKLIST_URL in versions.env")
+	}
+	if want := strings.Replace(pinned[1], "${BLOCKLIST_COMMIT}", "main", 1); BlockListURL != want {
+		t.Errorf("BlockListURL is %s, the build ships %s", BlockListURL, want)
+	}
 }
 
 func TestParseBlockList(t *testing.T) {

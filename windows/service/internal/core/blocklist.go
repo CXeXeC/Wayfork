@@ -13,8 +13,8 @@ import (
 
 // BlockListURL is where updates of the block list (F18) come from: the list publisher's
 // own repository, the same source the build pins a commit of (scripts/versions.env,
-// BLOCKLIST_URL). The client cannot change it (docs/design/08-windows.md, "Block list
-// updates").
+// BLOCKLIST_URL; a test keeps the two in step). The client cannot change it
+// (docs/design/08-windows.md, "Block list updates").
 const BlockListURL = "https://raw.githubusercontent.com/sjhgvr/oisd/main/domainswild2_small.txt"
 
 // Limits of a downloaded list. A file outside them is not the list we expect (an error
@@ -32,9 +32,10 @@ const (
 	BlockListInfoFile = "block-ads.json"
 )
 
-// isBlockListFile keeps the downloaded list through the cleanup of run\ (IsTransient).
+// isBlockListFile keeps the downloaded list through the cleanup of run\ (IsTransient),
+// and the working files of an update beside it: Turn Off cleans up while one may run.
 func isBlockListFile(name string) bool {
-	return name == BlockListFile || name == BlockListInfoFile
+	return strings.HasPrefix(name, "block-ads.")
 }
 
 // BlockListSidecar describes a compiled block list (`block-ads.json`, the same keys the
