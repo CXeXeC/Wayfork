@@ -159,6 +159,27 @@ void main() {
     expect(harness.model.blockList.source, isNull);
   });
 
+  test('an import takes effect at once', () async {
+    final harness = await started(blocking(), list());
+
+    await harness.model.update(
+      (store) => store.copyWith(
+        settings: store.settings.copyWith(
+          blockList: const BlockListSettings(
+            isEnabled: true,
+            autoUpdate: false,
+            customSource: 'https://b.example/list.txt',
+          ),
+        ),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(harness.service.blockListDaily, [true, false]);
+    expect(harness.model.blockList.source, 'https://b.example/list.txt');
+    expect(harness.loadedLists, ['https://b.example/list.txt']);
+  });
+
   test('a list the service lost is not offered any more', () async {
     final harness = await started(blocking(), {
       ...list(checkedAt: DateTime.now().toUtc().toIso8601String()),

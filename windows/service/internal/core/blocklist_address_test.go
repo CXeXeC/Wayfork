@@ -32,7 +32,7 @@ func TestCheckBlockListAddress(t *testing.T) {
 func TestIsPublicAddress(t *testing.T) {
 	for address, public := range map[string]bool{
 		"185.199.108.133": true, "2606:50c0:8000::154": true,
-		// What sing-box answers while Wayfork is On.
+		// A fake IP: the name is routed through a tunnel.
 		"198.18.0.5": true,
 		"127.0.0.1":  false, "::1": false, "0.0.0.0": false, "::": false,
 		"10.0.0.1": false, "172.16.0.1": false, "192.168.178.1": false, "100.64.0.1": false,

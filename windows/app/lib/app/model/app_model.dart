@@ -167,7 +167,6 @@ final class AppModel extends ChangeNotifier {
   BlockListInfo? _serviceBlockList;
   bool _updatingBlockList = false;
   String? _blockListError;
-  Timer? _blockListTimer;
   int _listRouteRevision = 0;
   ListRouteUndo? get listRouteUndo => _listUndo;
 
@@ -578,7 +577,6 @@ final class AppModel extends ChangeNotifier {
     logs.minimumLevel = _store.settings.logLevel;
     logs.prune(retentionDays: _store.settings.logRetentionDays);
     _scheduleDailyPrune();
-    _scheduleBlockListSync();
     _syncLaunchAtLogin();
     notifyListeners();
     _firstSettled = Completer<void>();
@@ -1116,12 +1114,15 @@ final class AppModel extends ChangeNotifier {
       _listUndoTimer?.cancel();
       _listUndo = null;
     }
+    final blockListChanged =
+        changed.settings.blockList != _store.settings.blockList;
     _store = changed;
     if (!_persistenceDisabled) _repository.save(changed);
     if (tunnelsChanged) await recomputeMissingSecrets();
     logs.minimumLevel = changed.settings.logLevel;
     secretsChanged();
     notifyListeners();
+    if (blockListChanged) unawaited(syncBlockList());
   }
 
   /// F10 on Windows: an app rule whose `.exe` moved to a new versioned build
@@ -1432,7 +1433,6 @@ final class AppModel extends ChangeNotifier {
     _trafficStaleTimer?.cancel();
     _listUndoTimer?.cancel();
     unawaited(_actions.close());
-    _blockListTimer?.cancel();
     super.dispose();
   }
 

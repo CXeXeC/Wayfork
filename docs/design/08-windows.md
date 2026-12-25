@@ -198,7 +198,8 @@ TUN's own address.
 
 ## Lifecycle
 
-As on macOS ([00-architecture.md](00-architecture.md)): the service starts at boot **idle**,
+As on macOS ([00-architecture.md](00-architecture.md)): the service starts at boot **idle**
+(but for the daily block list update, § The F14–F18 wave),
 the app connects over the pipe and sends a plan, `app quit stops everything` (the app sends
 `stop`; if the app vanishes the tunnels keep running until an explicit `stop` — the service is
 the source of truth, same as macOS). Service `stop` restores networking (NRPT first, then
@@ -1293,14 +1294,15 @@ Design in [02-ux.md](02-ux.md) § Variant C, [01-data-model.md](01-data-model.md
   path; the service points the checked config at its copy, and sing-box's file watcher
   picks up a replacement without a restart.
 - **Daily update (WM15)**: the service's own job, so it needs neither the window nor the
-  app. It looks at its start and every hour whether the last successful check is 24 h old;
-  a failed attempt is retried within the hour and logged once per reason. The app only
-  says whether it may: `setBlockListDaily` with blocking and *Update the list daily* both
-  on, sent when the app connects and when a switch changes. The service keeps that as an
-  empty file, `run\block-ads.daily`, and so goes on after a reboot, while Off and after
-  *Quit Wayfork*, which leaves the switches as they are. The request answers after an
-  update that was due, so the page shows the result; an app that quits meanwhile does not
-  end it.
+  app. It looks a minute after its start and then every hour whether the last successful
+  check is 24 h old; a failed attempt is retried within the hour and logged once per
+  reason. The app only says whether it may: `setBlockListDaily` with blocking and *Update
+  the list daily* both on, sent when the app connects and when the block list settings
+  change, an import included. The service keeps that as an empty file,
+  `run\block-ads.daily`, and so goes on after a reboot, while Off and after *Quit
+  Wayfork*, which leaves the switches as they are. The request answers after an update
+  that was due, so the page shows the result, and otherwise asks `getBlockList` once a
+  minute while it is open. An app that quits meanwhile ends no update.
 - **Own block list (WM15)**: `settings.blockList.customSource` (omitted when unset) is an
   `https://` address or a file path. The app loads it with the user's rights (60 s, 32 MB,
   redirects on https only; files also as UTF-16; anything but text is refused) and sends
@@ -1308,19 +1310,20 @@ Design in [02-ux.md](02-ux.md) § Variant C, [01-data-model.md](01-data-model.md
   service loads an address itself, and only the one in the sidecar, which came in that
   way; it never opens a path. It refuses user names in the address, single-label and local
   names (`.local`, `.lan`, `.home.arpa` …) and, when it connects, every IP address that is
-  not public, for each redirect too, and uses no proxy. While On the resolver answers
-  fake-ip addresses, so a name that leads into the local network is not recognised then;
-  what is left is that its server needs a valid certificate for the name. Errors name the
-  kind of failure only, never what the server answered. A list in the local network is
-  updated with *Update now*, which goes through the app. Formats are recognised per line:
-  `example.com`, `*.example.com` and `||example.com^` block the subtree, hosts lines
-  (`0.0.0.0 example.com`) the exact host, `@@` rules become an inverted rule. Single
-  labels, IP addresses, paths and rules with modifiers other than `$important` are skipped
-  and counted. At most 1,000,000 entries: compiling 866,000 takes about 7 s and 825 MB,
-  and sing-box then holds them in some 15 MB (Linux, 1.14.9). A file is read when it is
-  chosen and on *Read file again*, never by the daily update. The sidecar keeps the source
-  and a digest; an upgrade does not replace an own list, and going back to the standard
-  one starts from the installed file.
+  not public, for each redirect too, and uses no proxy. A name that is routed through a
+  tunnel resolves to a fake-ip address while On: its server is reached through that
+  tunnel, and only the certificate check applies. Errors name the kind of failure only,
+  never what the server answered. A list in the local network is updated with *Update
+  now*, which goes through the app. When the service uses another list than the settings
+  say, as after an import, the app loads the right one as soon as it connects or the
+  settings change. Formats are recognised per line: `example.com`, `*.example.com` and
+  `||example.com^` block the subtree, hosts lines (`0.0.0.0 example.com`) the exact host,
+  `@@` rules become an inverted rule. Single labels, IP addresses, paths and rules with
+  modifiers other than `$important` are skipped and counted. At most 1,000,000 entries:
+  compiling 866,000 takes about 7 s and 825 MB, and sing-box then holds them in some 15 MB
+  (Linux, 1.14.9). A file is read when it is chosen and on *Read file again*, never by the
+  daily update. The sidecar keeps the source and a digest; an upgrade does not replace an
+  own list, and going back to the standard one starts from the installed file.
 - **Probe (WM10)**: a new pipe request `probe` mirroring the XPC call; the Rules page's
   tester line is the Windows twin of 07-rule-testing.md once L2 lands there (the tester
   itself is not on the Windows pages yet — WM10 adds the Probe button only if the tester

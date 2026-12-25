@@ -25,11 +25,22 @@ func (h *hourly) After(time.Duration) <-chan time.Time {
 	return h.ticks
 }
 
-// pass lets the time go by and returns when the check that follows is over.
-func (h *hourly) pass(d time.Duration) {
+func newHourly() *hourly {
+	clock := &hourly{ticks: make(chan time.Time), idle: make(chan struct{}, 1)}
+	clock.now = time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	return clock
+}
+
+// tick lets the time go by and starts the next check.
+func (h *hourly) tick(d time.Duration) {
 	<-h.idle
 	h.Advance(d)
 	h.ticks <- time.Time{}
+}
+
+// pass returns when that check is over.
+func (h *hourly) pass(d time.Duration) {
+	h.tick(d)
 	<-h.idle
 	h.idle <- struct{}{}
 }
@@ -51,8 +62,7 @@ func (s *server) fetch(context.Context) ([]byte, error) {
 func newDailyBlockLists(t *testing.T) (*BlockLists, *hourly, *server) {
 	t.Helper()
 	lists, _ := newTestBlockLists(t)
-	clock := &hourly{ticks: make(chan time.Time), idle: make(chan struct{}, 1)}
-	clock.now = time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	clock := newHourly()
 	lists.deps.Clock = clock
 	remote := &server{}
 	remote.version.Store("202612251240")
@@ -97,7 +107,7 @@ func TestDailyUpdateRunsWithoutTheApp(t *testing.T) {
 	}
 }
 
-// The service starts with the PC and remembers the switch.
+// The service starts with the PC, remembers the switch and needs no app.
 func TestDailyUpdateCatchesUpAfterThePCWasOff(t *testing.T) {
 	supervisor, _, _, _, _, env := newTestSupervisor(t)
 	install(t, env, "installed", "202609150000")
@@ -115,16 +125,14 @@ func TestDailyUpdateCatchesUpAfterThePCWasOff(t *testing.T) {
 	restarted := NewSupervisor(env, hub, Dependencies{
 		Processes: &compiler{}, Network: newFakeNetwork(), Resolver: &fakeResolver{},
 	})
-	restarted.blockLists.fetch = remote.fetch
+	clock := newHourly()
+	restarted.blockLists.fetch, restarted.blockLists.deps.Clock = remote.fetch, clock
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	restarted.Bootstrap(ctx)
-	deadline := time.Now().Add(5 * time.Second)
-	for restarted.GetBlockList(ctx).Version != "202612251240" {
-		if time.Now().After(deadline) {
-			t.Fatalf("not updated: %+v", restarted.GetBlockList(ctx))
-		}
-		time.Sleep(5 * time.Millisecond)
+	clock.pass(blockListFirstCheck)
+	if status := restarted.GetBlockList(ctx); status.Version != "202612251240" {
+		t.Errorf("not updated: %+v", status)
 	}
 }
 
@@ -259,7 +267,8 @@ func TestDailyUpdateWhenTheAppOrTheServiceEnds(t *testing.T) {
 	install(t, env, "installed", "202609150000")
 	failures := countFailures(hub)
 	lists := supervisor.blockLists
-	lists.deps.Processes = &compiler{}
+	clock := newHourly()
+	lists.deps.Processes, lists.deps.Clock = &compiler{}, clock
 	remote := &server{}
 	remote.version.Store("202612251240")
 	started, release := slow(lists, remote)
@@ -270,6 +279,7 @@ func TestDailyUpdateWhenTheAppOrTheServiceEnds(t *testing.T) {
 	}
 	stopped := make(chan struct{})
 	go func() { defer close(stopped); lists.KeepUpdated(service) }()
+	clock.tick(time.Hour)
 	<-started
 	stop()
 	<-stopped
