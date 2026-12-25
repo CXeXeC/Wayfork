@@ -21,6 +21,7 @@ final class BlockListSourceException implements Exception {
 abstract final class BlockListSource {
   static const maxURLLength = 2048;
   static const maxBodyBytes = 32 << 20;
+  static const maxRedirects = 5;
   static const timeout = Duration(seconds: 60);
 
   /// Checks and normalizes an address; throws [BlockListSourceException].
@@ -123,16 +124,26 @@ abstract final class BlockListSource {
     }
   }
 
-  static Future<String> _fetch(HttpClient http, Uri url) async {
+  static Future<String> _fetch(HttpClient http, Uri url, [int hop = 0]) async {
     final request = await http.getUrl(url);
+    // Followed by hand: a redirect away from https is refused before that
+    // address is contacted.
+    request.followRedirects = false;
     request.headers.set(HttpHeaders.acceptHeader, 'text/plain, */*;q=0.1');
     final response = await request.close();
-    if (response.redirects.any(
-      (hop) => hop.location.hasScheme && !hop.location.isScheme('https'),
-    )) {
-      throw const BlockListSourceException(
-        'the server redirected away from https',
-      );
+    if (response.isRedirect) {
+      await response.listen(null).cancel();
+      final location = response.headers.value(HttpHeaders.locationHeader);
+      if (location == null || hop == maxRedirects) {
+        throw const BlockListSourceException('the server redirects endlessly');
+      }
+      final next = url.resolve(location);
+      if (!next.isScheme('https')) {
+        throw const BlockListSourceException(
+          'the server redirected away from https',
+        );
+      }
+      return _fetch(http, next, hop + 1);
     }
     if (response.statusCode != HttpStatus.ok) {
       throw BlockListSourceException(

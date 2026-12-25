@@ -67,21 +67,6 @@ Finder controlFor<T extends Widget>(String label) => find.descendant(
   matching: find.byType(T),
 );
 
-/// Picks an entry of the *List to use* box.
-Future<void> chooseList(WidgetTester tester, String entry) async {
-  final box = find.descendant(
-    of: find
-        .ancestor(of: find.text('List to use'), matching: find.byType(Row))
-        .first,
-    matching: find.byWidgetPredicate((widget) => widget is ComboBox),
-  );
-  await tester.ensureVisible(box);
-  await tester.tap(box);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(entry).last);
-  await tester.pumpAndSettle();
-}
-
 void main() {
   testWidgets('the startup and reliability toggles write the settings', (
     tester,
@@ -126,73 +111,6 @@ void main() {
       find.text('"Everything" may include the names of sites you open.'),
       findsOneWidget,
     );
-  });
-
-  testWidgets('an own block list is entered, refused and accepted', (
-    tester,
-  ) async {
-    final app = await boot(tester);
-    app.service.blockList = {'available': true, 'entries': 3, 'skipped': 2};
-    await tester.runAsync(app.model.refreshBlockList);
-    await tester.pumpWidget(page(app).widget);
-    await tester.pumpAndSettle();
-
-    final address = find.byKey(const ValueKey('block-list-address'));
-    expect(address, findsNothing);
-    await chooseList(tester, 'Your own, from the web');
-
-    await tester.enterText(address, 'http://a.example/list.txt');
-    await tester.ensureVisible(find.text('Use this list'));
-    await tester.tap(find.text('Use this list'));
-    await tester.pumpAndSettle();
-    expect(find.text('The address must start with https://'), findsOneWidget);
-
-    await tester.enterText(address, 'https://a.example/list.txt');
-    await tester.tap(find.text('Use this list'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      app.model.settings.blockList.customSource,
-      'https://a.example/list.txt',
-    );
-    expect(app.model.blockList.source, 'https://a.example/list.txt');
-  });
-
-  testWidgets('a block list file is picked and shown', (tester) async {
-    final app = await boot(tester);
-    app.service.blockList = {'available': true, 'entries': 3};
-    await tester.runAsync(app.model.refreshBlockList);
-    final shown = page(app);
-    await tester.pumpWidget(shown.widget);
-    await tester.pumpAndSettle();
-    await chooseList(tester, 'Your own, from a file');
-    expect(find.text('No file chosen'), findsOneWidget);
-
-    // A cancelled dialog changes nothing.
-    await tester.ensureVisible(find.text('Choose file…'));
-    await tester.tap(find.text('Choose file…'));
-    await tester.pumpAndSettle();
-    expect(app.model.settings.blockList.customSource, isNull);
-
-    const path = r'C:\Lists\hosts';
-    shown.picker.file = path;
-    await tester.tap(find.text('Choose file…'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
-    await tester.pumpAndSettle();
-    expect(app.model.settings.blockList.customSource, path);
-    expect(find.text(path), findsOneWidget);
-
-    // Read again by hand only: the daily switch is off and out of reach.
-    expect(find.text('Read file again'), findsOneWidget);
-    final daily = tester.widget<ToggleSwitch>(
-      controlFor<ToggleSwitch>('Update the list daily'),
-    );
-    expect(daily.checked, isFalse);
-    expect(daily.onChanged, isNull);
   });
 
   testWidgets('the retention is clamped and kept', (tester) async {

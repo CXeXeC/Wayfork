@@ -3,6 +3,33 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wayfork/core/app/block_list_source.dart';
 
+/// Sends every request to [server] without TLS and keeps what was asked for.
+final class _Rerouted implements HttpClient {
+  _Rerouted(this.server);
+
+  final HttpServer server;
+  final _client = HttpClient();
+  final asked = <String>{};
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) {
+    asked.add(url.origin);
+    return _client.getUrl(
+      url.replace(
+        scheme: 'http',
+        host: server.address.address,
+        port: server.port,
+      ),
+    );
+  }
+
+  @override
+  void close({bool force = false}) => _client.close(force: force);
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => null;
+}
+
 void main() {
   test('only plain https addresses pass', () {
     for (final bad in [
@@ -49,6 +76,50 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('a redirect is followed on https only', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      final target = switch (request.uri.path) {
+        '/moved' => '/list',
+        '/away' => 'http://plain.example/list',
+        '/loop' => '/loop',
+        _ => null,
+      };
+      if (target == null) {
+        request.response.write('ads.example\n');
+      } else {
+        request.response.statusCode = HttpStatus.found;
+        request.response.headers.set(HttpHeaders.locationHeader, target);
+      }
+      request.response.close();
+    });
+    final client = _Rerouted(server);
+    addTearDown(() => client.close(force: true));
+    Future<String> fetch(String path) => BlockListSource.fetch(
+      Uri.parse('https://a.example$path'),
+      client: client,
+    );
+    Matcher refused(String message) => throwsA(
+      isA<BlockListSourceException>().having(
+        (error) => error.message,
+        'message',
+        message,
+      ),
+    );
+
+    expect(await fetch('/moved'), 'ads.example\n');
+    await expectLater(
+      fetch('/away'),
+      refused('the server redirected away from https'),
+    );
+    await expectLater(
+      fetch('/loop'),
+      refused('the server redirects endlessly'),
+    );
+    expect(client.asked, {'https://a.example'});
   });
 
   test('a file is read as UTF-8 or UTF-16, a missing one is named', () async {

@@ -12,11 +12,14 @@ import 'package:wayfork/app/ui/backup_dialogs.dart';
 import 'package:wayfork/app/ui/widgets/components.dart';
 import 'package:wayfork/core/app/import_export.dart';
 import 'package:wayfork/core/app/block_list_source.dart';
+import 'package:wayfork/core/app/block_list_update_text.dart';
 import 'package:wayfork/core/app/feature_text.dart';
 import 'package:wayfork/core/app/status_text.dart';
 import 'package:wayfork/core/ipc/payloads.dart';
 import 'package:wayfork/core/model/settings.dart';
 import 'package:wayfork/core/support/probe_url_validation.dart';
+
+part 'block_list_rows.dart';
 
 /// General (docs/design/prototype/windows.html, board 6): the settings of the
 /// macOS General pane retitled for Windows — "Launch at login" becomes
@@ -697,22 +700,8 @@ class _SettingRow extends StatelessWidget {
 
 String _levelTitle(LogLevel level) => StatusText.logDetailName(level);
 
-/// Where the block list comes from (F18).
-enum _ListKind {
-  standard,
-  address,
-  file;
-
-  /// The kind of a stored `customSource`.
-  static _ListKind of(String? source) => switch (source) {
-    null => standard,
-    final source when BlockListSource.isAddress(source) => address,
-    _ => file,
-  };
-}
-
-/// General › Blocking (F18): the switch with its one-line hint, the list and
-/// its updates, and the *Never block* chips.
+/// General › Blocking (F18): the switch with its one-line hint, and the
+/// *Never block* chips.
 class _BlockingSection extends StatefulWidget {
   const _BlockingSection({required this.model, required this.picker});
 
@@ -727,54 +716,9 @@ class _BlockingSectionState extends State<_BlockingSection> {
   final _exception = TextEditingController();
   String? _error;
 
-  late final _listURL = TextEditingController(
-    text: _storedKind == _ListKind.address ? _storedSource : '',
-  );
-  String? _listError;
-
-  /// Which kind the box shows. Kept here: picking an own list has to open its
-  /// row before there is a source to store.
-  late var _listKind = _storedKind;
-
-  String? get _storedSource => widget.model.settings.blockList.customSource;
-  _ListKind get _storedKind => _ListKind.of(_storedSource);
-
-  void _chooseKind(_ListKind kind) {
-    setState(() {
-      _listKind = kind;
-      _listError = null;
-    });
-    if (kind == _ListKind.standard) {
-      unawaited(widget.model.useStandardBlockList());
-    }
-  }
-
-  Future<void> _useAddress() async {
-    await _use(() => widget.model.useBlockListAddress(_listURL.text));
-    if (mounted && _listError == null) _listURL.text = _storedSource ?? '';
-  }
-
-  Future<void> _chooseFile() async {
-    // Any file: hosts files have no extension.
-    final path = await widget.picker.openFile(
-      label: 'All files',
-      extensions: const [],
-      confirmButtonText: 'Use this list',
-    );
-    if (path == null || !mounted) return;
-    await _use(() => widget.model.useBlockListFile(path));
-  }
-
-  Future<void> _use(Future<String?> Function() install) async {
-    setState(() => _listError = null);
-    final message = await install();
-    if (mounted) setState(() => _listError = message);
-  }
-
   @override
   void dispose() {
     _exception.dispose();
-    _listURL.dispose();
     super.dispose();
   }
 
@@ -806,112 +750,7 @@ class _BlockingSectionState extends State<_BlockingSection> {
                 : null,
           ),
         ),
-        _SettingRow(
-          label: 'Update the list daily',
-          hint: BlockListText.dailyHint(isFile: model.blockListIsFile),
-          child: ToggleSwitch(
-            checked: settings.blockList.autoUpdate && !model.blockListIsFile,
-            onChanged: info.isAvailable && !model.blockListIsFile
-                ? (on) => unawaited(model.setBlockListAutoUpdate(enabled: on))
-                : null,
-          ),
-        ),
-        _SettingRow(
-          label: 'List to use',
-          hint: BlockListText.sourceHint,
-          child: ComboBox<_ListKind>(
-            value: _listKind,
-            items: const [
-              ComboBoxItem(
-                value: _ListKind.standard,
-                child: Text('Standard (oisd small)'),
-              ),
-              ComboBoxItem(
-                value: _ListKind.address,
-                child: Text('Your own, from the web'),
-              ),
-              ComboBoxItem(
-                value: _ListKind.file,
-                child: Text('Your own, from a file'),
-              ),
-            ],
-            onChanged: info.isAvailable && !model.isUpdatingBlockList
-                ? (kind) => _chooseKind(kind ?? _ListKind.standard)
-                : null,
-          ),
-        ),
-        if (_listKind != _ListKind.standard)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: _listKind == _ListKind.address
-                          ? TextBox(
-                              key: const ValueKey('block-list-address'),
-                              controller: _listURL,
-                              placeholder: 'https://… address of the list',
-                              onSubmitted: (_) => unawaited(_useAddress()),
-                            )
-                          : MonoText(
-                              _storedKind == _ListKind.file
-                                  ? _storedSource!
-                                  : 'No file chosen',
-                            ),
-                    ),
-                    const SizedBox(width: 6),
-                    Button(
-                      onPressed: !model.canUpdateBlockList
-                          ? null
-                          : _listKind == _ListKind.address
-                          ? () => unawaited(_useAddress())
-                          : () => unawaited(_chooseFile()),
-                      child: Text(
-                        _listKind == _ListKind.address
-                            ? 'Use this list'
-                            : 'Choose file…',
-                      ),
-                    ),
-                  ],
-                ),
-                if (_listError case final error?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: SecondaryText(
-                      error,
-                      color: theme.resources.systemFillColorCritical,
-                    ),
-                  )
-                else if (_storedKind != _listKind)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 4),
-                    child: SecondaryText(
-                      'The current list stays in use until yours is loaded',
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        _SettingRow(
-          label: 'List updates',
-          hint: BlockListText.updateHint(
-            info: info,
-            isUpdating: model.isUpdatingBlockList,
-            error: model.blockListUpdateError,
-            isFile: model.blockListIsFile,
-          ),
-          child: Button(
-            onPressed: info.isAvailable && model.canUpdateBlockList
-                ? () => unawaited(model.updateBlockList())
-                : null,
-            child: Text(
-              model.blockListIsFile ? 'Read file again' : 'Update now',
-            ),
-          ),
-        ),
+        _BlockListRows(model: model, picker: widget.picker),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(

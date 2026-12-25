@@ -137,6 +137,20 @@ void main() {
     expect(harness.model.blockList.source, isNull);
   });
 
+  test('a list the service lost is not offered any more', () async {
+    final harness = await started(blocking(), {
+      ...list(checkedAt: DateTime.now().toUtc().toIso8601String()),
+    });
+    expect(harness.model.blockList.isAvailable, true);
+
+    harness.service.blockList = {'available': false};
+    await harness.model.refreshBlockList();
+    await harness.model.updateBlockListIfDue();
+
+    expect(harness.model.blockList.isAvailable, false);
+    expect(harness.service.blockListUpdates, 0);
+  });
+
   test('the store keeps the daily switch only when it is off', () {
     expect(const BlockListSettings().toJson(), isNot(contains('autoUpdate')));
     final off = const BlockListSettings(autoUpdate: false).toJson();

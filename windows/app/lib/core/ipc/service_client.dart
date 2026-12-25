@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:wayfork/core/app/feature_text.dart';
+import 'package:wayfork/core/ipc/block_list_calls.dart';
 import 'package:wayfork/core/ipc/payloads.dart';
 import 'package:wayfork/core/ipc/runtime_plan.dart';
 import 'package:wayfork/core/ipc/service_connection.dart';

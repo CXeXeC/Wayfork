@@ -13,8 +13,8 @@ import (
 // the rule to something only a browser sees, so such rules do not match.
 var adblockRule = regexp.MustCompile(`^(@@)?(\|\|?)([^/^|$*:]+)\^\|?(\$important)?$`)
 
-// ParseCustomBlockList reads a list of the user's choice. The format is recognised line
-// by line: plain domains (`example.com`, `*.example.com`), hosts files
+// ParseCustomBlockList reads a list of the user's choice (F18; docs/design/08-windows.md,
+// "Own block list"). The format is recognised line by line: plain domains (`example.com`, `*.example.com`), hosts files
 // (`0.0.0.0 example.com`) and AdBlock rules for whole hosts (`||example.com^`). Everything
 // else is counted as skipped.
 func ParseCustomBlockList(text string) (ParsedBlockList, error) {
@@ -39,6 +39,11 @@ func ParseCustomBlockList(text string) (ParsedBlockList, error) {
 		}
 	}
 	for line := range strings.Lines(text) {
+		// Checked per line, so a list far over the limit is refused before all of it is in
+		// memory.
+		if len(seen) > MaxBlockListEntries {
+			return ParsedBlockList{}, tooManyEntries()
+		}
 		line = strings.TrimSpace(line)
 		if line == "" || strings.ContainsRune("#!;[", rune(line[0])) {
 			continue
@@ -80,13 +85,17 @@ func ParseCustomBlockList(text string) (ParsedBlockList, error) {
 		}
 		add(&list.Entries, "block.", strings.TrimPrefix(fields[0], "*."))
 	}
-	switch count := list.Count(); {
-	case count == 0:
+	switch {
+	case list.Count() == 0:
 		return list, errors.New("no usable entries — domain lists, hosts files and AdBlock lists work")
-	case count > MaxBlockListEntries:
-		return list, fmt.Errorf("the list has more than %d entries", MaxBlockListEntries)
+	case len(seen) > MaxBlockListEntries:
+		return list, tooManyEntries()
 	}
 	return list, nil
+}
+
+func tooManyEntries() error {
+	return fmt.Errorf("the list has more than %d entries", MaxBlockListEntries)
 }
 
 // blocksOneHost accepts host names with at least two labels: a single one would block a

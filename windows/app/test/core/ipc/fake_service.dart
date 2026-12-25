@@ -113,9 +113,9 @@ final class FakeServiceConnection {
         service.probed.add(request);
         final reply = service.onProbe?.call(request) ?? service.probeResult;
         result = reply.toJson();
-      case ServiceMethod.getBlockList:
+      case 'getBlockList':
         result = service.blockList;
-      case ServiceMethod.updateBlockList || ServiceMethod.setCustomBlockList:
+      case 'updateBlockList' || 'setCustomBlockList':
         service.blockListUpdates += 1;
         final params = message['params'] as Map<String, Object?>?;
         if (service.blockListError == null) {

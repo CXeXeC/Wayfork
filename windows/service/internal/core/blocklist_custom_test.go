@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -45,6 +46,17 @@ func TestParseCustomBlockListFormats(t *testing.T) {
 	}
 	if list.Skipped != 7 {
 		t.Errorf("skipped %d", list.Skipped)
+	}
+}
+
+// A list over the limit is given up as soon as the limit is passed.
+func TestParseCustomBlockListStopsAtTheLimit(t *testing.T) {
+	var text strings.Builder
+	for i := range MaxBlockListEntries + 2 {
+		fmt.Fprintf(&text, "%d.example\n", i)
+	}
+	if list, err := ParseCustomBlockList(text.String()); err == nil || list.Entries != nil {
+		t.Errorf("%d entries, %v", len(list.Entries), err)
 	}
 }
 

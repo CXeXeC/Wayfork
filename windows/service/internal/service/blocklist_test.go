@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,67 @@ import (
 
 	"wayfork/service/internal/core"
 )
+
+// A redirect to http is refused before anything is fetched from there.
+func TestDownloadStaysOnHTTPS(t *testing.T) {
+	plainAsked := false
+	plain := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { plainAsked = true }))
+	defer plain.Close()
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/away":
+			http.Redirect(w, r, plain.URL, http.StatusFound)
+		case "/moved":
+			http.Redirect(w, r, "/list", http.StatusFound)
+		default:
+			fmt.Fprint(w, "ads.example")
+		}
+	}))
+	defer secure.Close()
+	client := secure.Client()
+	client.CheckRedirect = httpsOnly
+
+	if data, err := download(context.Background(), client, secure.URL+"/moved"); err != nil || string(data) != "ads.example" {
+		t.Errorf("https redirect: %q, %v", data, err)
+	}
+	if _, err := download(context.Background(), client, secure.URL+"/away"); err == nil || plainAsked {
+		t.Errorf("http redirect: %v, followed %v", err, plainAsked)
+	}
+}
+
+// A service start wipes run\ but keeps the downloaded list; one whose sidecar is gone (a
+// crash during a swap) is replaced by the installed one.
+func TestDownloadedListSurvivesARestart(t *testing.T) {
+	supervisor, _, _, _, _, env := newTestSupervisor(t)
+	install(t, env, "installed", "202609150000")
+	lists := supervisor.blockLists
+	lists.deps.Processes = &compiler{}
+	lists.fetch = func(context.Context) ([]byte, error) { return downloaded("202612251240"), nil }
+	if result := lists.Update(context.Background()); result.Error != "" {
+		t.Fatal(result.Error)
+	}
+
+	supervisor.Bootstrap(context.Background())
+	if status := lists.Status(); status.Version != "202612251240" {
+		t.Errorf("after a restart: %+v", status)
+	}
+
+	if err := os.Remove(env.RunPath(core.BlockListInfoFile)); err != nil {
+		t.Fatal(err)
+	}
+	if status := lists.Status(); status.Version != "202609150000" || contents(t, lists.Path()) != "installed" {
+		t.Errorf("without a sidecar: %+v", status)
+	}
+}
+
+// A file somebody has open for a moment does not fail the update.
+func TestRenameTriesAgain(t *testing.T) {
+	from, to := filepath.Join(t.TempDir(), "new"), filepath.Join(t.TempDir(), "list")
+	time.AfterFunc(renameRetryDelay/2, func() { os.WriteFile(from, []byte("list"), 0o600) })
+	if err := renameOverOpen(from, to); err != nil || contents(t, to) != "list" {
+		t.Error(err)
+	}
+}
 
 // compiler stands in for `sing-box rule-set compile`.
 type compiler struct {
@@ -44,6 +107,9 @@ func newTestBlockLists(t *testing.T) (*BlockLists, *compiler) {
 		DevMode:    true,
 	}
 	install(t, env, "installed", "202609150000")
+	if err := env.PrepareDirectories(); err != nil {
+		t.Fatal(err)
+	}
 	runner := &compiler{}
 	clock := &fakeClock{now: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)}
 	hub := NewHub(filepath.Join(root, "logs"), clock)
@@ -60,7 +126,8 @@ func install(t *testing.T, env Environment, contents, version string) {
 		t.Fatal(err)
 	}
 	sidecar := fmt.Sprintf(`{"name":"oisd small","version":%q,"entries":5}`, version)
-	if err := os.WriteFile(sidecarPath(env.BlockListPath()), []byte(sidecar), 0o600); err != nil {
+	sidecarPath := filepath.Join(filepath.Dir(env.BlockListPath()), core.BlockListInfoFile)
+	if err := os.WriteFile(sidecarPath, []byte(sidecar), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -213,12 +280,14 @@ func TestCustomBlockListAndBack(t *testing.T) {
 	}
 	// A broken download keeps the custom list.
 	for _, text := range []string{"<html>", ""} {
-		if broken := lists.SetCustom(context.Background(), core.CustomBlockList{Source: custom.Source, Text: text}); broken.Error == "" || broken.Status.Entries != 1 {
+		broken := lists.SetCustom(context.Background(), core.CustomBlockList{Source: custom.Source, Text: text})
+		if broken.Error == "" || broken.Status.Entries != 1 {
 			t.Errorf("broken list: %+v", broken)
 		}
 	}
 	runner.fails = true
-	if failed := lists.SetCustom(context.Background(), core.CustomBlockList{Source: custom.Source, Text: "b.example"}); failed.Error == "" || failed.Status.Entries != 1 {
+	failed := lists.SetCustom(context.Background(), core.CustomBlockList{Source: custom.Source, Text: "b.example"})
+	if failed.Error == "" || failed.Status.Entries != 1 {
 		t.Errorf("compile failure: %+v", failed)
 	}
 	// Back to the standard list works without a network.

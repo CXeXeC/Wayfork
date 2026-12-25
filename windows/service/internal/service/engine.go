@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -48,9 +47,10 @@ type SingBoxEngine struct {
 	deps    Dependencies
 	sampler *TrafficSampler
 	closer  *ConnectionCloser
+	onState func(core.EngineState)
+
 	// blockLists keeps the list the config's block rule-set reads (F18).
 	blockLists *BlockLists
-	onState    func(core.EngineState)
 
 	mu sync.Mutex
 	// Hash of the config the running (or last started) process was started with.
@@ -219,8 +219,8 @@ func (e *SingBoxEngine) Check(ctx context.Context, config, hash string) *core.Da
 	if err != nil {
 		return core.ErrInternal("cannot prepare clash api: " + err.Error())
 	}
-	injected = e.useCurrentBlockList(injected)
 	candidate := e.env.RunPath(core.SingBoxConfig + ".check")
+	injected = e.useCurrentBlockList(injected)
 	if err := core.WriteStringAtomic(candidate, injected, 0o600); err != nil {
 		return core.ErrInternal("cannot write config: " + err.Error())
 	}
@@ -248,21 +248,6 @@ func (e *SingBoxEngine) Check(ctx context.Context, config, hash string) *core.Da
 	e.checkedEndpoint = &endpoint
 	e.mu.Unlock()
 	return nil
-}
-
-func (e *SingBoxEngine) useCurrentBlockList(config string) string {
-	if e.blockLists == nil || !strings.Contains(config, core.BlockListRuleSetTag) {
-		return config
-	}
-	path, err := e.blockLists.Prepare()
-	if err == nil {
-		var replaced string
-		if replaced, err = core.ReplaceRuleSetPath(config, e.env.BlockListPath(), path); err == nil {
-			return replaced
-		}
-	}
-	e.hub.Log(core.LogLevelWarning, "using the installed block list: "+err.Error())
-	return config
 }
 
 func (e *SingBoxEngine) validateBinary() *core.DaemonError {

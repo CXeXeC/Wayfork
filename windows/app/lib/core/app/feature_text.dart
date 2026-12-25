@@ -121,24 +121,6 @@ abstract final class BlockListText {
         '${two(local.hour)}:${two(local.minute)}';
   }
 
-  /// The line beside *Update now*: what happened last, or what is going on.
-  static String updateHint({
-    required BlockListInfo info,
-    required bool isUpdating,
-    required String? error,
-    bool isFile = false,
-  }) {
-    if (isUpdating) return 'Loading the list…';
-    if (error != null) return 'Update failed, the old list stays — $error';
-    final checkedAt = info.checkedAt;
-    if (checkedAt == null) return 'Not checked for a newer list yet';
-    final checked =
-        '${isFile ? 'File last read' : 'Last checked'} ${dateTime(checkedAt)}';
-    return info.skipped == 0
-        ? checked
-        : '$checked · ${grouped(info.skipped)} lines not usable';
-  }
-
   /// `56,069` — English grouping regardless of the locale.
   static String grouped(int number) {
     final digits = number.toString();
@@ -149,13 +131,6 @@ abstract final class BlockListText {
     }
     return buffer.toString();
   }
-
-  static String dailyHint({required bool isFile}) => isFile
-      ? 'Not for a file — it is read again only when you ask'
-      : 'While blocking is on and Wayfork is running';
-
-  static const sourceHint =
-      'Your own can be a domain list, a hosts file or an AdBlock list';
 
   static const exceptionsHint =
       'Sites the list gets wrong — they load as usual';

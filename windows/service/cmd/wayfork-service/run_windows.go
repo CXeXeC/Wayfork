@@ -93,7 +93,7 @@ func buildRuntime(devMode bool, mirror func(core.LogLine)) (*runtime, error) {
 	}
 	hub := service.NewHub(env.Layout.LogDir, nil)
 	hub.Mirror = mirror
-	for _, directory := range []string{env.Layout.Dir, env.Layout.LogDir, env.BlockListDir()} {
+	for _, directory := range []string{env.Layout.Dir, env.Layout.LogDir} {
 		if err := winnet.SecureDirectory(directory); err != nil {
 			hub.Log(core.LogLevelWarning, "cannot restrict "+directory+": "+err.Error())
 		}

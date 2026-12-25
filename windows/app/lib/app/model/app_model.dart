@@ -50,6 +50,7 @@ import 'package:wayfork/core/links/proxy_link_parser.dart';
 import 'package:wayfork/core/vless/vless_uri_parser.dart';
 import 'package:wayfork/core/wireguard/wireguard_conf_parser.dart';
 
+part 'app_model_block_list.dart';
 part 'app_model_diagnostics.dart';
 part 'app_model_exits.dart';
 part 'app_model_features.dart';
@@ -600,14 +601,6 @@ final class AppModel extends ChangeNotifier {
     _pruneTimer?.cancel();
     _pruneTimer = Timer.periodic(const Duration(days: 1), (_) {
       logs.prune(retentionDays: _store.settings.logRetentionDays);
-    });
-  }
-
-  // Hourly, so a failed attempt is retried and a sleeping PC catches up.
-  void _scheduleBlockListCheck() {
-    _blockListTimer?.cancel();
-    _blockListTimer = Timer.periodic(const Duration(hours: 1), (_) {
-      unawaited(updateBlockListIfDue());
     });
   }
 
