@@ -236,9 +236,12 @@ func removeResolverOverride(ctx context.Context, env service.Environment, runner
 }
 
 // removeRunDirectory drops `%ProgramData%\Wayfork\run` — configurations, rule sets and
-// the records above. The logs next to it stay: they are what a bug report is made of.
+// the records above — and the downloaded block list. The logs next to them stay: they are what a bug report is made of.
 func removeRunDirectory(_ context.Context, env service.Environment, _ *winproc.Runner) error {
 	if err := os.RemoveAll(env.Layout.Dir); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(env.BlockListDir()); err != nil {
 		return err
 	}
 	return nil
