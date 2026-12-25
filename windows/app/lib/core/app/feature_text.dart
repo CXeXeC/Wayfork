@@ -41,6 +41,8 @@ final class BlockListInfo {
     this.name,
     this.entries,
     this.version,
+    this.updatedAt,
+    this.checkedAt,
   });
 
   factory BlockListInfo.fromSidecar(Map<String, Object?> json) => BlockListInfo(
@@ -48,6 +50,8 @@ final class BlockListInfo {
     name: json['name'] as String?,
     entries: json['entries'] as int?,
     version: json['version'] as String?,
+    updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
+    checkedAt: DateTime.tryParse(json['checkedAt'] as String? ?? ''),
   );
 
   static const missing = BlockListInfo(isAvailable: false);
@@ -56,6 +60,13 @@ final class BlockListInfo {
   final String? name;
   final int? entries;
   final String? version;
+
+  /// When the service last installed a downloaded list; null for the one the
+  /// installer brought.
+  final DateTime? updatedAt;
+
+  /// When the service last looked for a newer list successfully.
+  final DateTime? checkedAt;
 }
 
 /// Strings of the *Blocking* section (docs/design/02-ux.md, "Variant C" ›
@@ -83,8 +94,35 @@ abstract final class BlockListText {
     }
     final entries = info.entries;
     if (entries != null) parts.add('list of ${grouped(entries)} sites');
-    parts.add('from Wayfork $appVersion');
+    final updatedAt = info.updatedAt;
+    parts.add(
+      updatedAt == null
+          ? 'from Wayfork $appVersion'
+          : 'updated ${dateTime(updatedAt)}',
+    );
     return parts.join(' · ');
+  }
+
+  /// `2026-12-25 14:40` in local time.
+  static String dateTime(DateTime value) {
+    final local = value.toLocal();
+    String two(int number) => number.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}';
+  }
+
+  /// The line beside *Update now*: what happened last, or what is going on.
+  static String updateHint({
+    required BlockListInfo info,
+    required bool isUpdating,
+    required String? error,
+  }) {
+    if (isUpdating) return 'Downloading the list…';
+    if (error != null) return 'Update failed, the old list stays — $error';
+    final checkedAt = info.checkedAt;
+    return checkedAt == null
+        ? 'Not checked for a newer list yet'
+        : 'Last checked ${dateTime(checkedAt)}';
   }
 
   /// `56,069` — English grouping regardless of the locale.

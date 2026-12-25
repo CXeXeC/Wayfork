@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:wayfork/core/app/feature_text.dart';
 import 'package:wayfork/core/ipc/payloads.dart';
 import 'package:wayfork/core/ipc/runtime_plan.dart';
 import 'package:wayfork/core/ipc/service_connection.dart';
@@ -153,6 +154,10 @@ final class ServiceClient {
       _current.collectDiagnostics();
   Future<ProbeResult> probe(ProbeRequest request) async =>
       _current.probe(request);
+
+  Future<BlockListInfo> getBlockList() async => _current.getBlockList();
+  Future<BlockListUpdateResult> updateBlockList() async =>
+      _current.updateBlockList();
 
   ServiceConnection get _current {
     final connection = _connection;

@@ -1,0 +1,136 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"wayfork/service/internal/core"
+)
+
+// compiler stands in for `sing-box rule-set compile`.
+type compiler struct {
+	ProcessRunner
+	fails bool
+}
+
+func (c *compiler) Run(_ context.Context, spec ProcessSpec) (CommandResult, error) {
+	if c.fails {
+		return CommandResult{ExitCode: 1, Lines: []string{"bad rule-set"}}, nil
+	}
+	return CommandResult{}, os.WriteFile(spec.Args[3], []byte("compiled "+filepath.Base(spec.Args[4])), 0o600)
+}
+
+func downloaded(version string) []byte {
+	var text strings.Builder
+	fmt.Fprintf(&text, "# Version: %s\n# Entries: %d\n", version, core.MinBlockListEntries)
+	for i := range core.MinBlockListEntries {
+		fmt.Fprintf(&text, "ad%d.example.com\n", i)
+	}
+	return []byte(text.String())
+}
+
+func newTestBlockLists(t *testing.T) (*BlockLists, *compiler) {
+	t.Helper()
+	root := t.TempDir()
+	env := Environment{
+		InstallDir: filepath.Join(root, "install"),
+		Layout:     core.DefaultLayout(filepath.Join(root, "data")),
+		DevMode:    true,
+	}
+	install(t, env, "installed", "202609150000")
+	runner := &compiler{}
+	clock := &fakeClock{now: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)}
+	hub := NewHub(filepath.Join(root, "logs"), clock)
+	t.Cleanup(hub.Close)
+	return NewBlockLists(env, hub, Dependencies{Processes: runner, Clock: clock}), runner
+}
+
+func install(t *testing.T, env Environment, contents, version string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(env.BlockListPath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(env.BlockListPath(), []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sidecar := fmt.Sprintf(`{"name":"oisd small","version":%q,"entries":5}`, version)
+	if err := os.WriteFile(sidecarPath(env.BlockListPath()), []byte(sidecar), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func contents(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestBlockListUpdateReplacesTheList(t *testing.T) {
+	lists, _ := newTestBlockLists(t)
+	lists.fetch = func(context.Context) ([]byte, error) { return downloaded("202612251240"), nil }
+
+	result := lists.Update(context.Background())
+
+	if !result.Changed || result.Error != "" || result.Status.Version != "202612251240" ||
+		result.Status.Entries != core.MinBlockListEntries || result.Status.UpdatedAt == nil {
+		t.Fatalf("result %+v", result)
+	}
+	if got := contents(t, lists.Path()); got != "compiled block-ads.source.json" {
+		t.Errorf("list is %q", got)
+	}
+	// The same version again: only the check time moves.
+	again := lists.Update(context.Background())
+	if again.Changed || again.Error != "" || again.Status.CheckedAt == nil {
+		t.Fatalf("second result %+v", again)
+	}
+}
+
+func TestBlockListFailedUpdateKeepsTheList(t *testing.T) {
+	for name, prepare := range map[string]func(*BlockLists, *compiler){
+		"offline": func(b *BlockLists, _ *compiler) {
+			b.fetch = func(context.Context) ([]byte, error) { return nil, errors.New("no network") }
+		},
+		"error page": func(b *BlockLists, _ *compiler) {
+			b.fetch = func(context.Context) ([]byte, error) { return []byte("<html></html>\n"), nil }
+		},
+		"compile error": func(b *BlockLists, c *compiler) {
+			c.fails = true
+			b.fetch = func(context.Context) ([]byte, error) { return downloaded("202612251240"), nil }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			lists, runner := newTestBlockLists(t)
+			prepare(lists, runner)
+
+			result := lists.Update(context.Background())
+
+			if result.Changed || result.Error == "" || result.Status.Version != "202609150000" {
+				t.Fatalf("result %+v", result)
+			}
+			if got := contents(t, lists.Path()); got != "installed" {
+				t.Errorf("list is %q", got)
+			}
+		})
+	}
+}
+
+func TestBlockListNewerInstalledListWins(t *testing.T) {
+	lists, _ := newTestBlockLists(t)
+	lists.fetch = func(context.Context) ([]byte, error) { return downloaded("202610010000"), nil }
+	lists.Update(context.Background())
+
+	install(t, lists.env, "upgraded", "202611010000")
+
+	if status := lists.Status(); status.Version != "202611010000" || contents(t, lists.Path()) != "upgraded" {
+		t.Fatalf("status %+v", status)
+	}
+}

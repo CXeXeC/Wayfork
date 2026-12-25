@@ -146,9 +146,11 @@ extension AppModelFeatures on AppModel {
 
   // Block list (F18)
 
-  /// What this build ships (`rulesets\block-ads.srs` + sidecar next to the
-  /// install directory).
-  BlockListInfo get blockList {
+  /// The list in use as the service reported it, else what this build ships.
+  BlockListInfo get blockList => _serviceBlockList ?? _installedBlockList;
+
+  /// `rulesets\block-ads.srs` + sidecar next to the install directory.
+  BlockListInfo get _installedBlockList {
     final listPath = WayforkPlatform.windows.blockListPath(installDir);
     if (!File(listPath).existsSync()) return BlockListInfo.missing;
     final sidecar = File(
@@ -188,6 +190,79 @@ extension AppModelFeatures on AppModel {
       ),
     );
     logs.app(LogLevel.info, 'block list ${enabled ? 'on' : 'off'}');
+    if (enabled) unawaited(updateBlockListIfDue());
+  }
+
+  Future<void> setBlockListAutoUpdate({required bool enabled}) async {
+    await updateSettings(
+      (settings) => settings.copyWith(
+        blockList: settings.blockList.copyWith(autoUpdate: enabled),
+      ),
+    );
+    if (enabled) unawaited(updateBlockListIfDue());
+  }
+
+  bool get isUpdatingBlockList => _updatingBlockList;
+
+  /// Why the last update attempt failed; null after a successful one.
+  String? get blockListUpdateError => _blockListError;
+
+  bool get canUpdateBlockList => _client.isConnected && !_updatingBlockList;
+
+  /// Asks the service which list it uses. A failure keeps what was known.
+  Future<void> refreshBlockList() async {
+    if (!_client.isConnected) return;
+    try {
+      final info = await _client.getBlockList();
+      if (info.isAvailable) _serviceBlockList = info;
+      _changed();
+    } on Object catch (error) {
+      logs.app(
+        LogLevel.debug,
+        'block list status: ${AppModel._describe(error)}',
+      );
+    }
+  }
+
+  /// The daily update: runs while the switches are on and the last successful
+  /// check is a day old — also right after a start, when the PC was off.
+  Future<void> updateBlockListIfDue() async {
+    final wanted = settings.blockList;
+    if (!wanted.isEnabled || !wanted.autoUpdate || _shuttingDown) return;
+    final checkedAt = _serviceBlockList?.checkedAt;
+    if (checkedAt != null &&
+        _now().difference(checkedAt) < AppModel.blockListUpdateInterval) {
+      return;
+    }
+    await updateBlockList();
+  }
+
+  /// *Update now*. The service downloads, checks and swaps the list; on any
+  /// failure the old one stays.
+  Future<void> updateBlockList() async {
+    if (!canUpdateBlockList) return;
+    _updatingBlockList = true;
+    _blockListError = null;
+    _changed();
+    try {
+      final result = await _client.updateBlockList();
+      if (result.info.isAvailable) _serviceBlockList = result.info;
+      _blockListError = result.error;
+      if (result.error case final error?) {
+        logs.app(LogLevel.warning, 'block list update failed: $error');
+      } else {
+        logs.app(
+          LogLevel.info,
+          result.changed ? 'block list updated' : 'block list is up to date',
+        );
+      }
+    } on Object catch (error) {
+      _blockListError = AppModel._describe(error);
+      logs.app(LogLevel.warning, 'block list update: $_blockListError');
+    } finally {
+      _updatingBlockList = false;
+      _changed();
+    }
   }
 
   /// Adds a *Never block* site. Returns an error message, or null when it

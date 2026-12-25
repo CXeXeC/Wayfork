@@ -136,6 +136,10 @@ func (c *Conn) dispatch(ctx context.Context, message Message) {
 			break
 		}
 		result = c.handler.Probe(ctx, req)
+	case MethodGetBlockList:
+		result = c.handler.GetBlockList(ctx)
+	case MethodUpdateBlockList:
+		result = c.handler.UpdateBlockList(ctx)
 	default:
 		c.reply(message.ID, nil, "unknown method "+message.Method)
 		return

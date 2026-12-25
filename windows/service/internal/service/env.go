@@ -50,6 +50,12 @@ func (e Environment) BlockListPath() string {
 	return filepath.Join(e.InstallDir, "rulesets", "block-ads.srs")
 }
 
+// BlockListDir holds the downloaded block list, next to run\\ and logs\\ (it survives
+// restarts, unlike run\\).
+func (e Environment) BlockListDir() string {
+	return filepath.Join(filepath.Dir(e.Layout.Dir), "blocklist")
+}
+
 // DriverInfPath is the bundled ovpn-dco package the installer publishes with pnputil
 // (docs/design/08-windows.md, "Installer").
 func (e Environment) DriverInfPath(build uint32) string {
@@ -69,7 +75,7 @@ func (e Environment) RunPath(name string) string { return e.Layout.Path(name) }
 // PrepareDirectories creates run\ and logs\. On Windows the caller (winnet) sets the
 // SYSTEM+Administrators DACL afterwards; the POSIX mode covers test hosts.
 func (e Environment) PrepareDirectories() error {
-	for _, directory := range []string{e.Layout.Dir, e.Layout.LogDir} {
+	for _, directory := range []string{e.Layout.Dir, e.Layout.LogDir, e.BlockListDir()} {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
 			return err
 		}

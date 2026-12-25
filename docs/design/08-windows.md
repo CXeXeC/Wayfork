@@ -1277,6 +1277,15 @@ Design in [02-ux.md](02-ux.md) § Variant C, [01-data-model.md](01-data-model.md
   `scripts/fetch-win-bins.ps1` from the same pinned URL and shipped by the MSI next to
   `sing-box.exe`; the service derives the path from its own image location. The counter
   reads the sing-box stdout the service already relays; the same `info` caveat.
+- **Block list updates**: the pipe requests `getBlockList` and `updateBlockList` (no
+  params). The service downloads from a fixed HTTPS URL compiled into it, so a client
+  cannot choose the source. An update is not pinned by hash: it relies on TLS plus checks of
+  size, format, version and the entry count from the header, then `sing-box rule-set
+  compile` and an atomic rename. The list lives in `%ProgramData%\Wayfork\blocklist\`
+  (same ACL as `run\`), seeded from the installed one, which also wins when an upgrade
+  brings a newer version. Plans still name the installed path; the service points the
+  checked config at its copy, and sing-box's file watcher picks up a replacement. The app
+  schedules the daily check (hourly timer, due 24 h after the last successful check).
 - **Probe (WM10)**: a new pipe request `probe` mirroring the XPC call; the Rules page's
   tester line is the Windows twin of 07-rule-testing.md once L2 lands there (the tester
   itself is not on the Windows pages yet — WM10 adds the Probe button only if the tester

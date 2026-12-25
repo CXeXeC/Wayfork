@@ -78,6 +78,14 @@ func (h *fakeHandler) Explain(_ context.Context, query core.ExplainQuery) core.E
 	return core.ExplainResult{Fallback: "direct", Note: core.ExplainNote}
 }
 
+func (h *fakeHandler) GetBlockList(context.Context) core.BlockListStatus {
+	return core.BlockListStatus{Available: true}
+}
+
+func (h *fakeHandler) UpdateBlockList(context.Context) core.BlockListUpdateResult {
+	return core.BlockListUpdateResult{Changed: true, Status: core.BlockListStatus{Available: true}}
+}
+
 func (h *fakeHandler) Probe(_ context.Context, request core.ProbeRequest) core.ProbeResult {
 	h.mu.Lock()
 	h.probed = append(h.probed, request)

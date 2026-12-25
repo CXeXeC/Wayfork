@@ -745,6 +745,30 @@ class _BlockingSectionState extends State<_BlockingSection> {
                 : null,
           ),
         ),
+        _SettingRow(
+          label: 'Update the list daily',
+          hint: 'While blocking is on and Wayfork is running',
+          child: ToggleSwitch(
+            checked: settings.blockList.autoUpdate,
+            onChanged: info.isAvailable
+                ? (on) => unawaited(model.setBlockListAutoUpdate(enabled: on))
+                : null,
+          ),
+        ),
+        _SettingRow(
+          label: 'Block list',
+          hint: BlockListText.updateHint(
+            info: info,
+            isUpdating: model.isUpdatingBlockList,
+            error: model.blockListUpdateError,
+          ),
+          child: Button(
+            onPressed: info.isAvailable && model.canUpdateBlockList
+                ? () => unawaited(model.updateBlockList())
+                : null,
+            child: const Text('Update now'),
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(

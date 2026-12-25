@@ -113,6 +113,15 @@ final class FakeServiceConnection {
         service.probed.add(request);
         final reply = service.onProbe?.call(request) ?? service.probeResult;
         result = reply.toJson();
+      case ServiceMethod.getBlockList:
+        result = service.blockList;
+      case ServiceMethod.updateBlockList:
+        service.blockListUpdates += 1;
+        result = {
+          'changed': service.blockListError == null,
+          'error': ?service.blockListError,
+          'status': service.blockList,
+        };
       default:
         _write({'id': id, 'error': 'unknown method $method'});
         return;
@@ -170,6 +179,11 @@ final class FakeService {
   void Function(RuntimePlan plan, FakeServiceConnection connection)? onApply;
   void Function(FakeServiceConnection connection)? onStop;
   ProbeResult Function(ProbeRequest request)? onProbe;
+
+  /// What `getBlockList` answers, and how `updateBlockList` goes.
+  Map<String, Object?> blockList = {'available': false};
+  String? blockListError;
+  int blockListUpdates = 0;
 
   /// Tunnel ids `reconnect` accepts.
   final knownTunnelIDs = <String>{'a'};

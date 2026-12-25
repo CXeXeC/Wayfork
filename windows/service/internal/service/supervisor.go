@@ -18,12 +18,13 @@ import (
 // Apply/Stop/Reconnect run one at a time, status queries do not wait for them
 // (docs/design/05-daemon.md, "Supervisor"; docs/design/00-architecture.md, "Reconcile").
 type Supervisor struct {
-	env      Environment
-	hub      *Hub
-	deps     Dependencies
-	engine   *SingBoxEngine
-	sampler  *TrafficSampler
-	resolver *ResolverOverride
+	blockLists *BlockLists
+	env        Environment
+	hub        *Hub
+	deps       Dependencies
+	engine     *SingBoxEngine
+	sampler    *TrafficSampler
+	resolver   *ResolverOverride
 
 	// opMu serializes apply/stop/reconnect; mu guards the fields below.
 	opMu            sync.Mutex
@@ -45,6 +46,8 @@ func NewSupervisor(env Environment, hub *Hub, deps Dependencies) *Supervisor {
 	s := &Supervisor{env: env, hub: hub, deps: deps, sessions: map[string]*OpenVPNSession{}, status: core.StoppedStatus()}
 	s.sampler = NewTrafficSampler(hub, deps.Clock)
 	s.engine = NewSingBoxEngine(env, hub, deps, s.sampler, s.handleEngine)
+	s.blockLists = NewBlockLists(env, hub, deps)
+	s.engine.blockLists = s.blockLists
 	s.resolver = NewResolverOverride(env, hub, deps.Resolver, deps.Clock, s.handleResolver)
 	return s
 }
@@ -353,6 +356,17 @@ func (s *Supervisor) Explain(ctx context.Context, query core.ExplainQuery) core.
 		return core.ExplainResult{Note: "not running: no applied plan"}
 	}
 	return core.Explain(query, plan.SingBox.RouteRules(), plan.SingBox.RuleSetSelectorsByTag(), plan.SingBox.RouteFinal())
+}
+
+// GetBlockList describes the block list in use (F18).
+func (s *Supervisor) GetBlockList(context.Context) core.BlockListStatus {
+	return s.blockLists.Status()
+}
+
+// UpdateBlockList downloads and installs a newer block list. It runs beside apply: the
+// file is replaced atomically and sing-box reloads it on its own.
+func (s *Supervisor) UpdateBlockList(ctx context.Context) core.BlockListUpdateResult {
+	return s.blockLists.Update(ctx)
 }
 
 func (s *Supervisor) validateBinaries() *core.DaemonError {

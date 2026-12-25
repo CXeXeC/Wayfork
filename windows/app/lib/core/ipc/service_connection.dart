@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:wayfork/core/app/feature_text.dart';
 import 'package:wayfork/core/ipc/payloads.dart';
 import 'package:wayfork/core/ipc/runtime_plan.dart';
 import 'package:wayfork/core/ipc/service_transport.dart';
@@ -23,6 +24,8 @@ abstract final class ServiceMethod {
   static const reconnect = 'reconnect';
   static const collectDiagnostics = 'collectDiagnostics';
   static const probe = 'probe';
+  static const getBlockList = 'getBlockList';
+  static const updateBlockList = 'updateBlockList';
 }
 
 abstract final class ServiceEvent {
@@ -30,6 +33,20 @@ abstract final class ServiceEvent {
   static const statusChanged = 'statusChanged';
   static const logLines = 'logLines';
   static const trafficChanged = 'trafficChanged';
+}
+
+/// What `updateBlockList` answers: the list in use afterwards, and why it is
+/// still the old one when the update failed.
+final class BlockListUpdateResult {
+  const BlockListUpdateResult({
+    required this.info,
+    required this.changed,
+    this.error,
+  });
+
+  final BlockListInfo info;
+  final bool changed;
+  final String? error;
 }
 
 /// The first event on every connection.
@@ -196,6 +213,23 @@ final class ServiceConnection {
   Future<ProbeResult> probe(ProbeRequest request) async => ProbeResult.fromJson(
     _object(await call(ServiceMethod.probe, params: request.toJson())),
   );
+
+  Future<BlockListInfo> getBlockList() async =>
+      _blockList(_object(await call(ServiceMethod.getBlockList)));
+
+  Future<BlockListUpdateResult> updateBlockList() async {
+    final json = _object(await call(ServiceMethod.updateBlockList));
+    return BlockListUpdateResult(
+      info: _blockList(_object(json['status'])),
+      changed: json['changed'] == true,
+      error: json['error'] as String?,
+    );
+  }
+
+  static BlockListInfo _blockList(Map<String, Object?> json) =>
+      json['available'] == true
+      ? BlockListInfo.fromSidecar(json)
+      : BlockListInfo.missing;
 
   /// Sends one request and returns its raw `result`.
   Future<Object?> call(String method, {Object? params}) async {

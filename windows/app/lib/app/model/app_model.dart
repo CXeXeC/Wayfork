@@ -155,6 +155,13 @@ final class AppModel extends ChangeNotifier {
   final RuleListPreferences listPreferences;
   ListRouteUndo? _listUndo;
   Timer? _listUndoTimer;
+
+  // Block list (F18): what the service reported and the update in progress.
+  static const blockListUpdateInterval = Duration(hours: 24);
+  BlockListInfo? _serviceBlockList;
+  bool _updatingBlockList = false;
+  String? _blockListError;
+  Timer? _blockListTimer;
   int _listRouteRevision = 0;
   ListRouteUndo? get listRouteUndo => _listUndo;
 
@@ -565,6 +572,7 @@ final class AppModel extends ChangeNotifier {
     logs.minimumLevel = _store.settings.logLevel;
     logs.prune(retentionDays: _store.settings.logRetentionDays);
     _scheduleDailyPrune();
+    _scheduleBlockListCheck();
     _syncLaunchAtLogin();
     notifyListeners();
     _firstSettled = Completer<void>();
@@ -586,6 +594,14 @@ final class AppModel extends ChangeNotifier {
     _pruneTimer?.cancel();
     _pruneTimer = Timer.periodic(const Duration(days: 1), (_) {
       logs.prune(retentionDays: _store.settings.logRetentionDays);
+    });
+  }
+
+  // Hourly, so a failed attempt is retried and a sleeping PC catches up.
+  void _scheduleBlockListCheck() {
+    _blockListTimer?.cancel();
+    _blockListTimer = Timer.periodic(const Duration(hours: 1), (_) {
+      unawaited(updateBlockListIfDue());
     });
   }
 
@@ -815,6 +831,7 @@ final class AppModel extends ChangeNotifier {
       );
     }
     _handleStatus(status);
+    unawaited(refreshBlockList().then((_) => updateBlockListIfDue()));
     final engine = status.engine;
     final running =
         engine is EngineStateRunning || engine is EngineStateStarting;
@@ -1417,6 +1434,7 @@ final class AppModel extends ChangeNotifier {
     _trafficStaleTimer?.cancel();
     _listUndoTimer?.cancel();
     unawaited(_actions.close());
+    _blockListTimer?.cancel();
     super.dispose();
   }
 
