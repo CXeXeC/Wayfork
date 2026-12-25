@@ -48,7 +48,7 @@ Windows**, one repository, one rule model, one export format.
   for `curl`, a browser profile or any app you want through one exit without a rule.
 - **Block ads and trackers** — one switch backed by a bundled, pinned block list compiled
   into a sing-box rule-set; *Never block* exceptions and a *Blocked N today* counter. On
-  Windows the list can be updated daily or with *Update now*.
+  Windows the list can be updated daily or with *Update now*, or replaced by your own.
 - **Live edits** — a rule change is a hot reload; a tunnel change reconnects that tunnel only.
 - **Status and traffic** — tray/menu bar icon (off · connecting · on · degraded · error),
   a card per tunnel with state, rule count and live down/up rate, plus a Direct row.

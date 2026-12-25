@@ -140,6 +140,13 @@ func (c *Conn) dispatch(ctx context.Context, message Message) {
 		result = c.handler.GetBlockList(ctx)
 	case MethodUpdateBlockList:
 		result = c.handler.UpdateBlockList(ctx)
+	case MethodSetCustomBlockList:
+		var list core.CustomBlockList
+		if err := json.Unmarshal(message.Params, &list); err != nil {
+			c.reply(message.ID, nil, fmt.Sprintf("undecodable params: %v", err))
+			return
+		}
+		result = c.handler.SetCustomBlockList(ctx, list)
 	default:
 		c.reply(message.ID, nil, "unknown method "+message.Method)
 		return

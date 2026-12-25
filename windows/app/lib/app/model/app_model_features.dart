@@ -225,29 +225,84 @@ extension AppModelFeatures on AppModel {
   }
 
   /// The daily update: runs while the switches are on and the last successful
-  /// check is a day old — also right after a start, when the PC was off.
+  /// check is a day old — also right after a start, when the PC was off. A
+  /// service that uses another list than the settings say is put right
+  /// whatever the daily switch is.
   Future<void> updateBlockListIfDue() async {
     final wanted = settings.blockList;
-    if (!wanted.isEnabled || !wanted.autoUpdate || _shuttingDown) return;
-    final checkedAt = _serviceBlockList?.checkedAt;
-    // `abs`: a check dated in the future (the clock was wrong) must not put
-    // updates off until then.
-    if (checkedAt != null &&
-        _now().difference(checkedAt).abs() < AppModel.blockListUpdateInterval) {
-      return;
+    if (!wanted.isEnabled || _shuttingDown) return;
+    final current = _serviceBlockList;
+    if (current == null || current.source == wanted.customURL) {
+      if (!wanted.autoUpdate) return;
+      final checkedAt = current?.checkedAt;
+      // `abs`: a check dated in the future (the clock was wrong) must not put
+      // updates off until then.
+      if (checkedAt != null &&
+          _now().difference(checkedAt).abs() <
+              AppModel.blockListUpdateInterval) {
+        return;
+      }
     }
     await updateBlockList();
   }
 
-  /// *Update now*. The service downloads, checks and swaps the list; on any
-  /// failure the old one stays.
-  Future<void> updateBlockList() async {
+  /// *Update now*. The list is downloaded, checked and swapped; on any failure
+  /// the old one stays.
+  Future<void> updateBlockList() =>
+      _installBlockList(settings.blockList.customURL);
+
+  /// Switches to the list at [input] once it was downloaded and accepted.
+  /// Returns an error message, or null when it is in use.
+  Future<String?> useCustomBlockList(String input) async {
+    final String url;
+    try {
+      url = BlockListSource.parse(input).toString();
+    } on BlockListSourceException catch (error) {
+      return error.message;
+    }
+    if (!canUpdateBlockList) {
+      return _updatingBlockList
+          ? 'An update is running, try again in a moment'
+          : 'The Wayfork service is not connected';
+    }
+    await _installBlockList(url);
+    if (_blockListError case final error?) {
+      // The field shows it; the list in use has no problem.
+      _blockListError = null;
+      _changed();
+      return error;
+    }
+    await updateSettings(
+      (settings) => settings.copyWith(
+        blockList: settings.blockList.copyWith(customURL: url),
+      ),
+    );
+    return null;
+  }
+
+  /// Back to the list Wayfork ships and updates.
+  Future<void> useStandardBlockList() async {
+    if (settings.blockList.customURL == null) return;
+    await updateSettings(
+      (settings) => settings.copyWith(
+        blockList: settings.blockList.copyWith(clearCustomURL: true),
+      ),
+    );
+    await updateBlockList();
+  }
+
+  Future<void> _installBlockList(String? customURL) async {
     if (!canUpdateBlockList) return;
     _updatingBlockList = true;
     _blockListError = null;
     _changed();
     try {
-      final result = await _client.updateBlockList();
+      final result = customURL == null
+          ? await _client.updateBlockList()
+          : await _client.setCustomBlockList(
+              url: customURL,
+              text: await _fetchBlockList(BlockListSource.parse(customURL)),
+            );
       if (result.info.isAvailable) _serviceBlockList = result.info;
       _blockListError = result.error;
       if (result.error case final error?) {

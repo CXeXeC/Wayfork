@@ -158,6 +158,10 @@ final class ServiceClient {
   Future<BlockListInfo> getBlockList() async => _current.getBlockList();
   Future<BlockListUpdateResult> updateBlockList() async =>
       _current.updateBlockList();
+  Future<BlockListUpdateResult> setCustomBlockList({
+    required String url,
+    required String text,
+  }) async => _current.setCustomBlockList(url: url, text: text);
 
   ServiceConnection get _current {
     final connection = _connection;

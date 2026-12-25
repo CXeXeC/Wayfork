@@ -27,12 +27,18 @@ const (
 // BlockListSidecar describes a compiled block list (`block-ads.json`, the same keys the
 // build's scripts write, plus the two times the service adds).
 type BlockListSidecar struct {
-	Name      string     `json:"name,omitempty"`
-	Homepage  string     `json:"homepage,omitempty"`
-	License   string     `json:"license,omitempty"`
-	Commit    string     `json:"commit,omitempty"`
-	Version   string     `json:"version,omitempty"`
-	Entries   int        `json:"entries,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Homepage string `json:"homepage,omitempty"`
+	License  string `json:"license,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+	Version  string `json:"version,omitempty"`
+	Entries  int    `json:"entries,omitempty"`
+	// Source is the address of the user's own list; empty for the standard one.
+	Source string `json:"source,omitempty"`
+	// Skipped counts the lines of a user's list that cannot be applied to host names.
+	Skipped int `json:"skipped,omitempty"`
+	// Digest is the hash of a user's list as downloaded: those carry no common version.
+	Digest    string     `json:"digest,omitempty"`
 	UpdatedAt *Timestamp `json:"updatedAt,omitempty"`
 	CheckedAt *Timestamp `json:"checkedAt,omitempty"`
 }
@@ -40,8 +46,19 @@ type BlockListSidecar struct {
 // ParsedBlockList is a downloaded list that passed the format checks.
 type ParsedBlockList struct {
 	Version string
+	// Entries block a host and everything below it.
 	Entries []string
+	// Exact entries block one host only (hosts files).
+	Exact []string
+	// Allowed and AllowedExact are the list's own exceptions (`@@` rules).
+	Allowed      []string
+	AllowedExact []string
+	// Skipped counts lines that were neither comments nor usable.
+	Skipped int
 }
+
+// Count is how many hosts the list blocks.
+func (l ParsedBlockList) Count() int { return len(l.Entries) + len(l.Exact) }
 
 var (
 	blockListEntry   = regexp.MustCompile(`^[a-z0-9_-]+(\.[a-z0-9_-]+)+$`)
@@ -109,11 +126,25 @@ func NewerBlockList(a, b string) bool {
 }
 
 // BlockListSource renders the sing-box source rule-set the list is compiled from.
-func BlockListSource(entries []string) ([]byte, error) {
-	return MarshalWire(map[string]any{
-		"version": 3,
-		"rules":   []any{map[string]any{"domain_suffix": entries}},
-	})
+func BlockListSource(list ParsedBlockList) ([]byte, error) {
+	rule := domainRule(list.Entries, list.Exact)
+	if len(list.Allowed)+len(list.AllowedExact) > 0 {
+		allowed := domainRule(list.Allowed, list.AllowedExact)
+		allowed["invert"] = true
+		rule = map[string]any{"type": "logical", "mode": "and", "rules": []any{rule, allowed}}
+	}
+	return MarshalWire(map[string]any{"version": 3, "rules": []any{rule}})
+}
+
+func domainRule(suffixes, exact []string) map[string]any {
+	rule := map[string]any{}
+	if len(suffixes) > 0 {
+		rule["domain_suffix"] = suffixes
+	}
+	if len(exact) > 0 {
+		rule["domain"] = exact
+	}
+	return rule
 }
 
 // ReplaceRuleSetPath points every local rule-set at `from` in a sing-box config to `to`.
@@ -150,7 +181,14 @@ type BlockListStatus struct {
 	BlockListSidecar
 }
 
-// BlockListUpdateResult answers `updateBlockList`. On failure Error says why and Status
+// CustomBlockList are the params of `setCustomBlockList`: a list the app downloaded with
+// the user's own rights. The service never opens the address, it only remembers it.
+type CustomBlockList struct {
+	URL  string `json:"url"`
+	Text string `json:"text"`
+}
+
+// BlockListUpdateResult answers `updateBlockList` and `setCustomBlockList`. On failure Error says why and Status
 // still describes the list that stays in use.
 type BlockListUpdateResult struct {
 	Changed bool            `json:"changed"`

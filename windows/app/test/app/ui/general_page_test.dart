@@ -113,6 +113,42 @@ void main() {
     );
   });
 
+  testWidgets('an own block list is entered, refused and accepted', (
+    tester,
+  ) async {
+    final app = await boot(tester);
+    app.service.blockList = {'available': true, 'entries': 3, 'skipped': 2};
+    await tester.runAsync(app.model.refreshBlockList);
+    await tester.pumpWidget(page(app).widget);
+    await tester.pumpAndSettle();
+
+    final address = find.byKey(const ValueKey('block-list-address'));
+    expect(address, findsNothing);
+    await tester.ensureVisible(controlFor<ComboBox<bool>>('List to use'));
+    await tester.tap(controlFor<ComboBox<bool>>('List to use'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Your own…').last);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(address, 'http://a.example/list.txt');
+    await tester.ensureVisible(find.text('Use this list'));
+    await tester.tap(find.text('Use this list'));
+    await tester.pumpAndSettle();
+    expect(find.text('The address must start with https://'), findsOneWidget);
+
+    await tester.enterText(address, 'https://a.example/list.txt');
+    await tester.tap(find.text('Use this list'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      app.model.settings.blockList.customURL,
+      'https://a.example/list.txt',
+    );
+    expect(app.model.blockList.source, 'https://a.example/list.txt');
+  });
+
   testWidgets('the retention is clamped and kept', (tester) async {
     final app = await boot(tester);
     await tester.pumpWidget(page(app).widget);

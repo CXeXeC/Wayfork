@@ -59,6 +59,56 @@ void main() {
     expect(harness.model.isUpdatingBlockList, false);
   });
 
+  test(
+    'an own list is used, updated from its address, and left again',
+    () async {
+      final harness = await started(blocking(autoUpdate: false), list());
+      final model = harness.model;
+
+      expect(await model.useCustomBlockList('http://a.example/l'), isNotNull);
+      expect(harness.fetchedLists, isEmpty);
+
+      // The page of a file on GitHub becomes the file itself.
+      expect(
+        await model.useCustomBlockList(
+          'https://github.com/o/r/blob/main/dir/list.txt',
+        ),
+        isNull,
+      );
+      const raw = 'https://raw.githubusercontent.com/o/r/main/dir/list.txt';
+      expect(model.settings.blockList.customURL, raw);
+      expect(model.blockList.source, raw);
+
+      await model.updateBlockList();
+      expect(harness.fetchedLists.map((url) => '$url'), [raw, raw]);
+
+      await model.useStandardBlockList();
+      expect(model.settings.blockList.customURL, isNull);
+      expect(model.blockList.source, isNull);
+    },
+  );
+
+  test('a refused own list leaves the settings alone', () async {
+    final harness = await started(blocking(autoUpdate: false), list());
+    harness.service.blockListError = 'no usable entries';
+
+    final error = await harness.model.useCustomBlockList('https://a.example/l');
+
+    expect(error, 'no usable entries');
+    expect(harness.model.settings.blockList.customURL, isNull);
+    expect(harness.model.blockListUpdateError, isNull);
+  });
+
+  test('a service on another list than the settings is put right', () async {
+    final harness = await started(blocking(autoUpdate: false), {
+      ...list(checkedAt: DateTime.now().toUtc().toIso8601String()),
+      'source': 'https://old.example/l',
+    });
+
+    expect(harness.service.blockListUpdates, 1);
+    expect(harness.model.blockList.source, isNull);
+  });
+
   test('the store keeps the daily switch only when it is off', () {
     expect(const BlockListSettings().toJson(), isNot(contains('autoUpdate')));
     final off = const BlockListSettings(autoUpdate: false).toJson();

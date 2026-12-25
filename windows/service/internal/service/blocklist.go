@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,9 +83,15 @@ func (b *BlockLists) prepareLocked() error {
 		return fmt.Errorf("no installed block list: %w", err)
 	}
 	installed := readSidecar(sidecarPath(b.env.BlockListPath()))
-	if present && !core.NewerBlockList(installed.Version, readSidecar(sidecarPath(b.Path())).Version) {
+	current := readSidecar(sidecarPath(b.Path()))
+	if present && (current.Source != "" || !core.NewerBlockList(installed.Version, current.Version)) {
 		return nil
 	}
+	return b.seedLocked(bundled, installed)
+}
+
+// seedLocked puts the installed list in use.
+func (b *BlockLists) seedLocked(bundled []byte, installed core.BlockListSidecar) error {
 	if err := os.MkdirAll(b.env.BlockListDir(), 0o700); err != nil {
 		return err
 	}
@@ -104,12 +111,23 @@ func (b *BlockLists) Status() core.BlockListStatus {
 	return core.BlockListStatus{Available: true, BlockListSidecar: readSidecar(sidecarPath(b.Path()))}
 }
 
-// Update downloads the list, checks and compiles it, and only then replaces the one in
-// use. Any failure leaves the current list as it was.
+// Update downloads the standard list, checks and compiles it, and only then replaces the
+// one in use. Any failure leaves the current list as it was. A user's own list gives way
+// to the installed one first, so switching back works offline too.
 func (b *BlockLists) Update(ctx context.Context) core.BlockListUpdateResult {
 	b.updateMu.Lock()
 	defer b.updateMu.Unlock()
-	changed, err := b.update(ctx)
+	return b.result(b.update(ctx))
+}
+
+// SetCustom puts a list of the user's choice in use, with the same care as Update.
+func (b *BlockLists) SetCustom(ctx context.Context, custom core.CustomBlockList) core.BlockListUpdateResult {
+	b.updateMu.Lock()
+	defer b.updateMu.Unlock()
+	return b.result(b.setCustom(ctx, custom))
+}
+
+func (b *BlockLists) result(changed bool, err error) core.BlockListUpdateResult {
 	result := core.BlockListUpdateResult{Changed: changed && err == nil, Status: b.Status()}
 	if err != nil {
 		result.Error = err.Error()
@@ -117,14 +135,60 @@ func (b *BlockLists) Update(ctx context.Context) core.BlockListUpdateResult {
 		return result
 	}
 	if changed {
-		b.hub.Log(core.LogLevelInfo, fmt.Sprintf("block list updated: version %s, %d entries",
-			result.Status.Version, result.Status.Entries))
+		b.hub.Log(core.LogLevelInfo, fmt.Sprintf("block list updated: %d entries, %d lines skipped",
+			result.Status.Entries, result.Status.Skipped))
 	}
 	return result
 }
 
+func (b *BlockLists) setCustom(ctx context.Context, custom core.CustomBlockList) (bool, error) {
+	if custom.URL == "" {
+		return false, errors.New("the list has no address")
+	}
+	if _, err := b.Prepare(); err != nil {
+		return false, err
+	}
+	list, err := core.ParseCustomBlockList(custom.Text)
+	if err != nil {
+		return false, err
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(custom.Text)))
+	now := core.NewTimestamp(b.deps.Clock.Now())
+	if current := b.Status(); current.Source == custom.URL && current.Digest == digest {
+		return false, b.install("", func(sidecar *core.BlockListSidecar) { sidecar.CheckedAt = &now })
+	}
+	compiled, err := b.compile(ctx, list)
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(compiled)
+	return true, b.install(compiled, func(sidecar *core.BlockListSidecar) {
+		*sidecar = core.BlockListSidecar{
+			Source: custom.URL, Digest: digest, Entries: list.Count(), Skipped: list.Skipped,
+			UpdatedAt: &now, CheckedAt: &now,
+		}
+	})
+}
+
+// leaveCustom puts the installed list back in use when a user's own one is.
+func (b *BlockLists) leaveCustom() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if readSidecar(sidecarPath(b.Path())).Source == "" {
+		return nil
+	}
+	bundled, err := os.ReadFile(b.env.BlockListPath())
+	if err != nil {
+		return fmt.Errorf("no installed block list: %w", err)
+	}
+	return b.seedLocked(bundled, readSidecar(sidecarPath(b.env.BlockListPath())))
+}
+
 func (b *BlockLists) update(ctx context.Context) (bool, error) {
 	if _, err := b.Prepare(); err != nil {
+		return false, err
+	}
+	if err := b.leaveCustom(); err != nil {
 		return false, err
 	}
 	data, err := b.fetch(ctx)
@@ -139,7 +203,7 @@ func (b *BlockLists) update(ctx context.Context) (bool, error) {
 	if !core.NewerBlockList(list.Version, b.Status().Version) {
 		return false, b.install("", func(sidecar *core.BlockListSidecar) { sidecar.CheckedAt = &now })
 	}
-	compiled, err := b.compile(ctx, list.Entries)
+	compiled, err := b.compile(ctx, list)
 	if err != nil {
 		return false, err
 	}
@@ -167,15 +231,15 @@ func (b *BlockLists) install(compiled string, edit func(*core.BlockListSidecar))
 	return b.writeSidecar(sidecar)
 }
 
-// compile turns the entries into a .srs with the bundled sing-box, beside the list in
+// compile turns the list into a .srs with the bundled sing-box, beside the list in
 // use, and returns its path.
-func (b *BlockLists) compile(ctx context.Context, entries []string) (string, error) {
+func (b *BlockLists) compile(ctx context.Context, list core.ParsedBlockList) (string, error) {
 	if !b.env.DevMode && b.deps.Binaries != nil {
 		if _, err := b.deps.Binaries.Validate(b.env.SingBoxPath()); err != nil {
 			return "", errors.New("refusing to run an untrusted sing-box")
 		}
 	}
-	source, err := core.BlockListSource(entries)
+	source, err := core.BlockListSource(list)
 	if err != nil {
 		return "", err
 	}

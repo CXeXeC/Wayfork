@@ -369,6 +369,11 @@ func (s *Supervisor) UpdateBlockList(ctx context.Context) core.BlockListUpdateRe
 	return s.blockLists.Update(ctx)
 }
 
+// SetCustomBlockList puts a list the app downloaded in use.
+func (s *Supervisor) SetCustomBlockList(ctx context.Context, list core.CustomBlockList) core.BlockListUpdateResult {
+	return s.blockLists.SetCustom(ctx, list)
+}
+
 func (s *Supervisor) validateBinaries() *core.DaemonError {
 	if s.env.DevMode || s.deps.Binaries == nil {
 		return nil

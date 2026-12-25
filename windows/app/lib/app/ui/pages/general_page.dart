@@ -711,9 +711,39 @@ class _BlockingSectionState extends State<_BlockingSection> {
   final _exception = TextEditingController();
   String? _error;
 
+  late final _listURL = TextEditingController(
+    text: widget.model.settings.blockList.customURL,
+  );
+  String? _listError;
+
+  /// Which list the box shows. Kept here: picking *Your own* has to open the
+  /// field before there is an address to store.
+  late bool _customList = widget.model.settings.blockList.customURL != null;
+
+  void _chooseList({required bool custom}) {
+    setState(() {
+      _customList = custom;
+      _listError = null;
+    });
+    if (!custom) unawaited(widget.model.useStandardBlockList());
+  }
+
+  Future<void> _useList() async {
+    setState(() => _listError = null);
+    final message = await widget.model.useCustomBlockList(_listURL.text);
+    if (!mounted) return;
+    setState(() {
+      _listError = message;
+      if (message == null) {
+        _listURL.text = widget.model.settings.blockList.customURL ?? '';
+      }
+    });
+  }
+
   @override
   void dispose() {
     _exception.dispose();
+    _listURL.dispose();
     super.dispose();
   }
 
@@ -756,7 +786,64 @@ class _BlockingSectionState extends State<_BlockingSection> {
           ),
         ),
         _SettingRow(
-          label: 'Block list',
+          label: 'List to use',
+          hint: BlockListText.sourceHint,
+          child: ComboBox<bool>(
+            value: _customList,
+            items: const [
+              ComboBoxItem(value: false, child: Text('Standard (oisd small)')),
+              ComboBoxItem(value: true, child: Text('Your own…')),
+            ],
+            onChanged: info.isAvailable && !model.isUpdatingBlockList
+                ? (custom) => _chooseList(custom: custom ?? false)
+                : null,
+          ),
+        ),
+        if (_customList)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextBox(
+                        key: const ValueKey('block-list-address'),
+                        controller: _listURL,
+                        placeholder: 'https://… address of the list',
+                        onSubmitted: (_) => unawaited(_useList()),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Button(
+                      onPressed: model.isUpdatingBlockList
+                          ? null
+                          : () => unawaited(_useList()),
+                      child: const Text('Use this list'),
+                    ),
+                  ],
+                ),
+                if (_listError case final error?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: SecondaryText(
+                      error,
+                      color: theme.resources.systemFillColorCritical,
+                    ),
+                  )
+                else if (settings.blockList.customURL == null)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: SecondaryText(
+                      'The standard list stays in use until yours is loaded',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        _SettingRow(
+          label: 'List updates',
           hint: BlockListText.updateHint(
             info: info,
             isUpdating: model.isUpdatingBlockList,

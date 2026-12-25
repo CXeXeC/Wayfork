@@ -26,6 +26,7 @@ abstract final class ServiceMethod {
   static const probe = 'probe';
   static const getBlockList = 'getBlockList';
   static const updateBlockList = 'updateBlockList';
+  static const setCustomBlockList = 'setCustomBlockList';
 }
 
 abstract final class ServiceEvent {
@@ -217,8 +218,21 @@ final class ServiceConnection {
   Future<BlockListInfo> getBlockList() async =>
       _blockList(_object(await call(ServiceMethod.getBlockList)));
 
-  Future<BlockListUpdateResult> updateBlockList() async {
-    final json = _object(await call(ServiceMethod.updateBlockList));
+  Future<BlockListUpdateResult> updateBlockList() async =>
+      _blockListUpdate(await call(ServiceMethod.updateBlockList));
+
+  Future<BlockListUpdateResult> setCustomBlockList({
+    required String url,
+    required String text,
+  }) async => _blockListUpdate(
+    await call(
+      ServiceMethod.setCustomBlockList,
+      params: {'url': url, 'text': text},
+    ),
+  );
+
+  static BlockListUpdateResult _blockListUpdate(Object? result) {
+    final json = _object(result);
     return BlockListUpdateResult(
       info: _blockList(_object(json['status'])),
       changed: json['changed'] == true,

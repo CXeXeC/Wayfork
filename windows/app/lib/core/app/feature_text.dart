@@ -43,6 +43,8 @@ final class BlockListInfo {
     this.version,
     this.updatedAt,
     this.checkedAt,
+    this.source,
+    this.skipped = 0,
   });
 
   factory BlockListInfo.fromSidecar(Map<String, Object?> json) => BlockListInfo(
@@ -52,6 +54,8 @@ final class BlockListInfo {
     version: json['version'] as String?,
     updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
     checkedAt: DateTime.tryParse(json['checkedAt'] as String? ?? ''),
+    source: json['source'] as String?,
+    skipped: json['skipped'] as int? ?? 0,
   );
 
   static const missing = BlockListInfo(isAvailable: false);
@@ -67,6 +71,12 @@ final class BlockListInfo {
 
   /// When the service last looked for a newer list successfully.
   final DateTime? checkedAt;
+
+  /// The address of the user's own list; null for the standard one.
+  final String? source;
+
+  /// Lines of the user's own list that say nothing about whole sites.
+  final int skipped;
 }
 
 /// Strings of the *Blocking* section (docs/design/02-ux.md, "Variant C" ›
@@ -120,9 +130,11 @@ abstract final class BlockListText {
     if (isUpdating) return 'Downloading the list…';
     if (error != null) return 'Update failed, the old list stays — $error';
     final checkedAt = info.checkedAt;
-    return checkedAt == null
-        ? 'Not checked for a newer list yet'
-        : 'Last checked ${dateTime(checkedAt)}';
+    if (checkedAt == null) return 'Not checked for a newer list yet';
+    final checked = 'Last checked ${dateTime(checkedAt)}';
+    return info.skipped == 0
+        ? checked
+        : '$checked · ${grouped(info.skipped)} lines not usable';
   }
 
   /// `56,069` — English grouping regardless of the locale.
@@ -135,6 +147,9 @@ abstract final class BlockListText {
     }
     return buffer.toString();
   }
+
+  static const sourceHint =
+      'Your own can be a domain list, a hosts file or an AdBlock list';
 
   static const exceptionsHint =
       'Sites the list gets wrong — they load as usual';

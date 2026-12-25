@@ -10,6 +10,7 @@ import 'package:wayfork/app/services/log_center.dart';
 import 'package:wayfork/app/services/notifier.dart';
 import 'package:wayfork/app/services/rule_list_preferences.dart';
 import 'package:wayfork/core/model/rule_list.dart';
+import 'package:wayfork/core/app/block_list_source.dart';
 import 'package:wayfork/core/app/feature_text.dart';
 import 'package:wayfork/core/app/global_state.dart';
 import 'package:wayfork/core/app/import_export.dart';
@@ -63,6 +64,9 @@ part 'app_model_tunnels.dart';
 typedef HostResolve =
     Future<Map<String, List<String>>> Function(Iterable<String> hosts);
 
+/// Downloads the user's own block list (F18).
+typedef BlockListFetch = Future<String> Function(Uri url);
+
 /// Single owner of the app state: store, runtime status, service state and
 /// the derived global state (docs/design/00-architecture.md, "Concurrency";
 /// docs/design/02-ux.md; docs/design/08-windows.md, "Flutter app"). The port
@@ -82,6 +86,7 @@ final class AppModel extends ChangeNotifier {
     this._systemDns = SystemDns.snapshot,
     this._localNetworks = LocalNetwork.current,
     this._appFiles = const IoAppFiles(),
+    this._fetchBlockList = BlockListSource.fetch,
     Stream<void>? networkChanges,
     String? installDir,
     this.appVersion = WayforkVersion.app,
@@ -146,6 +151,7 @@ final class AppModel extends ChangeNotifier {
   final SystemDnsSnapshot Function() _systemDns;
   final List<LocalNetwork> Function() _localNetworks;
   final AppFiles _appFiles;
+  final BlockListFetch _fetchBlockList;
   final String _installDirFallback;
   final RecoveryBackoff _recovery;
   final DateTime Function() _now;

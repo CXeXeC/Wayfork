@@ -115,8 +115,13 @@ final class FakeServiceConnection {
         result = reply.toJson();
       case ServiceMethod.getBlockList:
         result = service.blockList;
-      case ServiceMethod.updateBlockList:
+      case ServiceMethod.updateBlockList || ServiceMethod.setCustomBlockList:
         service.blockListUpdates += 1;
+        final params = message['params'] as Map<String, Object?>?;
+        if (service.blockListError == null) {
+          service.blockList = {...service.blockList, 'source': ?params?['url']};
+          if (params == null) service.blockList.remove('source');
+        }
         result = {
           'changed': service.blockListError == null,
           'error': ?service.blockListError,
