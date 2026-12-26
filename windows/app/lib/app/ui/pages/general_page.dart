@@ -10,12 +10,16 @@ import 'package:wayfork/app/ui/app_actions.dart';
 import 'package:wayfork/app/ui/app_scope.dart';
 import 'package:wayfork/app/ui/backup_dialogs.dart';
 import 'package:wayfork/app/ui/widgets/components.dart';
+import 'package:wayfork/core/app/block_list_source.dart';
+import 'package:wayfork/core/app/block_list_update_text.dart';
 import 'package:wayfork/core/app/import_export.dart';
 import 'package:wayfork/core/app/feature_text.dart';
 import 'package:wayfork/core/app/status_text.dart';
 import 'package:wayfork/core/ipc/payloads.dart';
 import 'package:wayfork/core/model/settings.dart';
 import 'package:wayfork/core/support/probe_url_validation.dart';
+
+part 'block_list_rows.dart';
 
 /// General (docs/design/prototype/windows.html, board 6): the settings of the
 /// macOS General pane retitled for Windows — "Launch at login" becomes
@@ -301,7 +305,7 @@ class _GeneralPageState extends State<GeneralPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _BlockingSection(model: model),
+                  _BlockingSection(model: model, picker: widget.picker),
                   _Section(
                     title: 'Startup',
                     children: [
@@ -699,9 +703,10 @@ String _levelTitle(LogLevel level) => StatusText.logDetailName(level);
 /// General › Blocking (F18): the switch with its one-line hint, and the
 /// *Never block* chips.
 class _BlockingSection extends StatefulWidget {
-  const _BlockingSection({required this.model});
+  const _BlockingSection({required this.model, required this.picker});
 
   final AppModel model;
+  final FilePicker picker;
 
   @override
   State<_BlockingSection> createState() => _BlockingSectionState();
@@ -745,6 +750,7 @@ class _BlockingSectionState extends State<_BlockingSection> {
                 : null,
           ),
         ),
+        _BlockListRows(model: model, picker: widget.picker),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(

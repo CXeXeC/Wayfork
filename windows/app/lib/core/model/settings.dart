@@ -209,12 +209,19 @@ final class Settings {
 /// docs/design/01-data-model.md, "Block list"). The list itself ships with the
 /// app, not in the store.
 final class BlockListSettings {
-  const BlockListSettings({this.isEnabled = false, this.exceptions = const []});
+  const BlockListSettings({
+    this.isEnabled = false,
+    this.exceptions = const [],
+    this.autoUpdate = true,
+    this.customSource,
+  });
 
   factory BlockListSettings.fromJson(Map<String, Object?> json) {
     final exceptions = json['exceptions'];
     return BlockListSettings(
       isEnabled: _boolOr(json, 'isEnabled', false),
+      autoUpdate: _boolOr(json, 'autoUpdate', true),
+      customSource: json['customSource'] as String?,
       exceptions: exceptions == null
           ? const []
           : (exceptions is List<Object?>
@@ -229,26 +236,50 @@ final class BlockListSettings {
   /// subdomains.
   final List<String> exceptions;
 
+  /// Look for a newer list once a day while the switch is on.
+  final bool autoUpdate;
+
+  /// The https address or file path of the user's own list; null for the
+  /// standard one.
+  final String? customSource;
+
+  // `autoUpdate` and `customSource` are written only when not default, so
+  // stores stay as they were.
   Map<String, Object?> toJson() => {
     'isEnabled': isEnabled,
     'exceptions': exceptions,
+    if (!autoUpdate) 'autoUpdate': false,
+    'customSource': ?customSource,
   };
 
-  BlockListSettings copyWith({bool? isEnabled, List<String>? exceptions}) =>
-      BlockListSettings(
-        isEnabled: isEnabled ?? this.isEnabled,
-        exceptions: exceptions ?? this.exceptions,
-      );
+  BlockListSettings copyWith({
+    bool? isEnabled,
+    List<String>? exceptions,
+    bool? autoUpdate,
+    String? customSource,
+    bool clearCustomSource = false,
+  }) => BlockListSettings(
+    isEnabled: isEnabled ?? this.isEnabled,
+    exceptions: exceptions ?? this.exceptions,
+    autoUpdate: autoUpdate ?? this.autoUpdate,
+    customSource: clearCustomSource ? null : customSource ?? this.customSource,
+  );
 
   @override
   bool operator ==(Object other) =>
       other is BlockListSettings &&
       isEnabled == other.isEnabled &&
+      autoUpdate == other.autoUpdate &&
+      customSource == other.customSource &&
       const ListEquality<String>().equals(exceptions, other.exceptions);
 
   @override
-  int get hashCode =>
-      Object.hash(isEnabled, const ListEquality<String>().hash(exceptions));
+  int get hashCode => Object.hash(
+    isEnabled,
+    autoUpdate,
+    customSource,
+    const ListEquality<String>().hash(exceptions),
+  );
 }
 
 Map<String, Object?> _map(Object? value, String name) {

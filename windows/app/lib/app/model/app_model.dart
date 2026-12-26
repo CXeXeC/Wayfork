@@ -10,6 +10,7 @@ import 'package:wayfork/app/services/log_center.dart';
 import 'package:wayfork/app/services/notifier.dart';
 import 'package:wayfork/app/services/rule_list_preferences.dart';
 import 'package:wayfork/core/model/rule_list.dart';
+import 'package:wayfork/core/app/block_list_source.dart';
 import 'package:wayfork/core/app/feature_text.dart';
 import 'package:wayfork/core/app/global_state.dart';
 import 'package:wayfork/core/app/import_export.dart';
@@ -49,6 +50,7 @@ import 'package:wayfork/core/links/proxy_link_parser.dart';
 import 'package:wayfork/core/vless/vless_uri_parser.dart';
 import 'package:wayfork/core/wireguard/wireguard_conf_parser.dart';
 
+part 'app_model_block_list.dart';
 part 'app_model_diagnostics.dart';
 part 'app_model_exits.dart';
 part 'app_model_features.dart';
@@ -62,6 +64,9 @@ part 'app_model_tunnels.dart';
 /// Resolves OpenVPN server names to IPv4 addresses for the direct route rule.
 typedef HostResolve =
     Future<Map<String, List<String>>> Function(Iterable<String> hosts);
+
+/// Loads the user's own block list (F18) from its address or file.
+typedef BlockListLoad = Future<String> Function(String source);
 
 /// Single owner of the app state: store, runtime status, service state and
 /// the derived global state (docs/design/00-architecture.md, "Concurrency";
@@ -82,6 +87,7 @@ final class AppModel extends ChangeNotifier {
     this._systemDns = SystemDns.snapshot,
     this._localNetworks = LocalNetwork.current,
     this._appFiles = const IoAppFiles(),
+    this._loadBlockList = BlockListSource.load,
     Stream<void>? networkChanges,
     String? installDir,
     this.appVersion = WayforkVersion.app,
@@ -146,6 +152,7 @@ final class AppModel extends ChangeNotifier {
   final SystemDnsSnapshot Function() _systemDns;
   final List<LocalNetwork> Function() _localNetworks;
   final AppFiles _appFiles;
+  final BlockListLoad _loadBlockList;
   final String _installDirFallback;
   final RecoveryBackoff _recovery;
   final DateTime Function() _now;
@@ -155,6 +162,11 @@ final class AppModel extends ChangeNotifier {
   final RuleListPreferences listPreferences;
   ListRouteUndo? _listUndo;
   Timer? _listUndoTimer;
+
+  // Block list (F18): what the service reported and the update in progress.
+  BlockListInfo? _serviceBlockList;
+  bool _updatingBlockList = false;
+  String? _blockListError;
   int _listRouteRevision = 0;
   ListRouteUndo? get listRouteUndo => _listUndo;
 
@@ -815,6 +827,7 @@ final class AppModel extends ChangeNotifier {
       );
     }
     _handleStatus(status);
+    unawaited(syncBlockList());
     final engine = status.engine;
     final running =
         engine is EngineStateRunning || engine is EngineStateStarting;
@@ -1101,12 +1114,15 @@ final class AppModel extends ChangeNotifier {
       _listUndoTimer?.cancel();
       _listUndo = null;
     }
+    final blockListChanged =
+        changed.settings.blockList != _store.settings.blockList;
     _store = changed;
     if (!_persistenceDisabled) _repository.save(changed);
     if (tunnelsChanged) await recomputeMissingSecrets();
     logs.minimumLevel = changed.settings.logLevel;
     secretsChanged();
     notifyListeners();
+    if (blockListChanged) unawaited(syncBlockList());
   }
 
   /// F10 on Windows: an app rule whose `.exe` moved to a new versioned build
