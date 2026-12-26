@@ -21,7 +21,8 @@ const (
 	blockListDownloadTimeout = 60 * time.Second
 	blockListCompileTimeout  = 60 * time.Second
 	renameRetryDelay         = 200 * time.Millisecond
-	// blockListFirstCheck leaves the network a moment after a boot.
+	// blockListFirstCheck comes soon after the app has connected: when both start with the
+	// PC, the network may not be up for the first attempt.
 	blockListFirstCheck = time.Minute
 	// blockListCheckInterval: how often the service looks whether an update is due. Hourly,
 	// so a failed attempt is retried and a sleeping PC catches up.
@@ -40,10 +41,12 @@ type BlockLists struct {
 	// fetchOwn does it for the address of a user's own list; replaced in tests.
 	fetchOwn func(ctx context.Context, address string) ([]byte, error)
 
-	// updateMu serializes updates and is held through the download; mu guards the files
-	// and is only held for moments, so an apply never waits for a slow server.
+	// updateMu serializes updates and is held through the download; mu guards the files and
+	// endDaily and is only held for moments, so an apply never waits for a slow server.
 	updateMu sync.Mutex
 	mu       sync.Mutex
+	// endDaily stops the daily update; nil before the first SetDaily.
+	endDaily context.CancelFunc
 	// lastError is why the last update failed; guarded by updateMu.
 	lastError string
 }
@@ -158,9 +161,27 @@ func (b *BlockLists) Update(ctx context.Context) core.BlockListUpdateResult {
 	return b.result(b.update(ctx))
 }
 
-// KeepUpdated is the daily update: it runs until ctx ends, with or without the app and
-// whether Wayfork is On or Off. A PC that was off catches up after the service start.
-func (b *BlockLists) KeepUpdated(ctx context.Context) {
+// SetDaily turns the daily update on or off, whether Wayfork is On or Off. An update that
+// is due runs right away. ctx is the connection of the app: when the app quits, the daily
+// update ends with it, a running one included.
+func (b *BlockLists) SetDaily(ctx context.Context, enabled bool) core.BlockListUpdateResult {
+	ctx, end := context.WithCancel(ctx)
+	b.mu.Lock()
+	if b.endDaily != nil {
+		b.endDaily()
+	}
+	b.endDaily = end
+	b.mu.Unlock()
+	if !enabled {
+		end()
+		return core.BlockListUpdateResult{Status: b.Status()}
+	}
+	result := b.updateIfDue(ctx)
+	go b.keepUpdated(ctx)
+	return result
+}
+
+func (b *BlockLists) keepUpdated(ctx context.Context) {
 	wait := blockListFirstCheck
 	for {
 		select {
@@ -173,23 +194,13 @@ func (b *BlockLists) KeepUpdated(ctx context.Context) {
 	}
 }
 
-// SetDaily stores whether KeepUpdated may update the list, for the starts of the service
-// without the app too, and runs an update that is due right away.
-func (b *BlockLists) SetDaily(ctx context.Context, enabled bool) core.BlockListUpdateResult {
-	// Before the wait for a running update: turning it off must not lose against one.
-	if err := b.storeDaily(enabled); err != nil {
-		b.hub.Log(core.LogLevelWarning, "cannot store the daily block list update: "+err.Error())
-	}
-	return b.updateIfDue(ctx)
-}
-
 // updateIfDue decides under updateMu, so a list the user picks while it waits is not
 // replaced by the one before.
 func (b *BlockLists) updateIfDue(ctx context.Context) core.BlockListUpdateResult {
 	b.updateMu.Lock()
 	defer b.updateMu.Unlock()
 	status := b.Status()
-	if !b.daily() || !status.DueForUpdate(b.deps.Clock.Now()) {
+	if ctx.Err() != nil || !status.DueForUpdate(b.deps.Clock.Now()) {
 		return core.BlockListUpdateResult{Status: status}
 	}
 	changed, err := false, error(nil)
@@ -198,7 +209,7 @@ func (b *BlockLists) updateIfDue(ctx context.Context) core.BlockListUpdateResult
 	} else {
 		changed, err = b.updateOwn(ctx, status.Source)
 	}
-	if ctx.Err() != nil { // The service stops: no failure to report.
+	if err != nil && ctx.Err() != nil { // Ended on purpose: no failure to report.
 		return core.BlockListUpdateResult{Status: b.Status()}
 	}
 	return b.result(changed, err)
@@ -218,23 +229,6 @@ func (b *BlockLists) updateOwn(ctx context.Context, address string) (bool, error
 		return false, err
 	}
 	return b.setCustom(ctx, core.CustomBlockList{Source: address, Text: text})
-}
-
-func (b *BlockLists) dailyPath() string { return b.env.RunPath(core.BlockListDailyFile) }
-
-func (b *BlockLists) daily() bool { return fileExists(b.dailyPath()) }
-
-func (b *BlockLists) storeDaily(enabled bool) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	switch {
-	case enabled == b.daily():
-		return nil
-	case enabled:
-		return os.WriteFile(b.dailyPath(), nil, 0o600)
-	default:
-		return os.Remove(b.dailyPath())
-	}
 }
 
 // SetCustom puts a list of the user's choice in use, with the same care as Update.
@@ -423,20 +417,19 @@ func (s *Supervisor) GetBlockList(context.Context) core.BlockListStatus {
 }
 
 // UpdateBlockList downloads and installs a newer block list. It runs beside apply: the
-// file is replaced atomically and sing-box reloads it on its own. Like the two below it
-// goes on when the app disconnects meanwhile.
+// file is replaced atomically and sing-box reloads it on its own.
 func (s *Supervisor) UpdateBlockList(ctx context.Context) core.BlockListUpdateResult {
-	return s.blockLists.Update(context.WithoutCancel(ctx))
+	return s.blockLists.Update(ctx)
 }
 
 // SetCustomBlockList puts a list the app loaded in use.
 func (s *Supervisor) SetCustomBlockList(ctx context.Context, list core.CustomBlockList) core.BlockListUpdateResult {
-	return s.blockLists.SetCustom(context.WithoutCancel(ctx), list)
+	return s.blockLists.SetCustom(ctx, list)
 }
 
-// SetBlockListDaily turns the daily update on or off.
+// SetBlockListDaily turns the daily update on or off for as long as the app is connected.
 func (s *Supervisor) SetBlockListDaily(ctx context.Context, daily core.BlockListDaily) core.BlockListUpdateResult {
-	return s.blockLists.SetDaily(context.WithoutCancel(ctx), daily.Enabled)
+	return s.blockLists.SetDaily(ctx, daily.Enabled)
 }
 
 // useCurrentBlockList points the block rule-set at the list in use: plans name the

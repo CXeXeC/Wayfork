@@ -2,8 +2,8 @@ part of 'app_model.dart';
 
 // Block list updates and the user's own list (F18, docs/design/08-windows.md,
 // "Block list updates" and "Own block list"): the service keeps the list up to
-// date on its own; the app tells it whether to, and loads an own list the first
-// time with the user's rights.
+// date while the app runs; the app tells it whether to, and loads an own list
+// the first time with the user's rights.
 
 extension AppModelBlockList on AppModel {
   /// The list in use as the service reported it, else what this build ships.
@@ -46,8 +46,8 @@ extension AppModelBlockList on AppModel {
   }
 
   /// Lines the service up with the settings when it connects and when they
-  /// change: whether it updates the list daily — it does so on its own from then
-  /// on, with the window or the app closed too — and which list it uses, which
+  /// change: whether it updates the list daily — it does so from then on, with
+  /// the window closed too, until the app quits — and which list it uses, which
   /// an import can change.
   Future<void> syncBlockList() async {
     await refreshBlockList();

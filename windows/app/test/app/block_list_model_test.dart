@@ -50,12 +50,25 @@ void main() {
     expect(harness.model.blockList.entries, 69721);
   });
 
-  test('quitting leaves the daily update of the service on', () async {
+  test('quitting ends the connection the daily update hangs on', () async {
     final harness = await started(blocking(), list());
+    expect(harness.service.blockListDaily, [true]);
+    expect(harness.service.current.toService.isClosed, false);
 
     await harness.model.shutdown();
 
-    expect(harness.service.blockListDaily, [true]);
+    expect(harness.service.current.toService.isClosed, true);
+    expect(harness.service.blockListUpdates, 0);
+  });
+
+  test('a new connection switches the daily update on again', () async {
+    final harness = await started(blocking(), list());
+
+    await harness.service.current.drop();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+
+    expect(harness.service.connections, hasLength(2));
+    expect(harness.service.blockListDaily, [true, true]);
   });
 
   test('a daily update that failed is shown until one works', () async {

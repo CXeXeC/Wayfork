@@ -27,19 +27,17 @@ const (
 )
 
 // BlockListFile is the compiled block list in use, in run\, and BlockListInfoFile its
-// sidecar. BlockListDailyFile is an empty marker: while it is there, the service updates
-// the list daily.
+// sidecar.
 const (
-	BlockListFile      = "block-ads.srs"
-	BlockListInfoFile  = "block-ads.json"
-	BlockListDailyFile = "block-ads.daily"
+	BlockListFile     = "block-ads.srs"
+	BlockListInfoFile = "block-ads.json"
 )
 
 // BlockListUpdateInterval is the time from one successful daily check to the next.
 const BlockListUpdateInterval = 24 * time.Hour
 
-// isBlockListFile keeps the downloaded list and the marker of the daily update through the
-// cleanup of run\ (IsTransient), and the working files of an update beside it: Turn Off cleans up while one may run.
+// isBlockListFile keeps the downloaded list through the cleanup of run\ (IsTransient), and
+// the working files of an update beside it: Turn Off cleans up while one may run.
 func isBlockListFile(name string) bool {
 	return strings.HasPrefix(name, "block-ads.")
 }
