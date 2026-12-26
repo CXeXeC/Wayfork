@@ -23,6 +23,9 @@ type Conn struct {
 	closed   chan struct{}
 	closeErr error
 	once     sync.Once
+	// peer ends when the client disconnects. The context of a request does not: what is in
+	// flight then is finished.
+	peer context.Context
 }
 
 // ServeConn runs the connection until the peer closes it or ctx ends; it returns the
@@ -46,7 +49,10 @@ func (c *Conn) serve(ctx context.Context) error {
 	scanner := bufio.NewScanner(c.rw)
 	scanner.Buffer(make([]byte, 64*1024), MaxLineBytes)
 	var pending sync.WaitGroup
+	peer, leave := context.WithCancel(ctx)
+	c.peer = peer
 	defer func() {
+		leave()
 		c.handler.Unsubscribe(c)
 		pending.Wait()
 	}()
@@ -153,7 +159,7 @@ func (c *Conn) dispatch(ctx context.Context, message Message) {
 			c.reply(message.ID, nil, fmt.Sprintf("undecodable params: %v", err))
 			return
 		}
-		result = c.handler.SetBlockListDaily(ctx, daily)
+		result = c.handler.SetBlockListDaily(c.peer, daily)
 	default:
 		c.reply(message.ID, nil, "unknown method "+message.Method)
 		return

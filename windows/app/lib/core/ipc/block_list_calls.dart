@@ -32,8 +32,8 @@ extension BlockListCalls on ServiceConnection {
     await call('setCustomBlockList', params: {'source': source, 'text': text}),
   );
 
-  /// Whether the service updates the list daily. One that is due runs before
-  /// the answer.
+  /// Whether the service updates the list daily, for as long as this connection
+  /// lasts. An update that is due runs before the answer.
   Future<BlockListUpdateResult> setBlockListDaily({
     required bool enabled,
   }) async =>

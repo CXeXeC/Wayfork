@@ -198,8 +198,7 @@ TUN's own address.
 
 ## Lifecycle
 
-As on macOS ([00-architecture.md](00-architecture.md)): the service starts at boot **idle**
-(but for the daily block list update, § The F14–F18 wave),
+As on macOS ([00-architecture.md](00-architecture.md)): the service starts at boot **idle**,
 the app connects over the pipe and sends a plan, `app quit stops everything` (the app sends
 `stop`; if the app vanishes the tunnels keep running until an explicit `stop` — the service is
 the source of truth, same as macOS). Service `stop` restores networking (NRPT first, then
@@ -1293,16 +1292,17 @@ Design in [02-ux.md](02-ux.md) § Variant C, [01-data-model.md](01-data-model.md
   list without one, and the installed list replaces that. Plans still name the installed
   path; the service points the checked config at its copy, and sing-box's file watcher
   picks up a replacement without a restart.
-- **Daily update (WM15)**: the service's own job, so it needs neither the window nor the
-  app. It looks a minute after its start and then every hour whether the last successful
-  check is 24 h old; a failed attempt is retried within the hour and logged once per
-  reason. The app only says whether it may: `setBlockListDaily` with blocking and *Update
-  the list daily* both on, sent when the app connects and when the block list settings
-  change, an import included. The service keeps that as an empty file,
-  `run\block-ads.daily`, and so goes on after a reboot, while Off and after *Quit
-  Wayfork*, which leaves the switches as they are. The request answers after an update
-  that was due, so the page shows the result, and otherwise asks `getBlockList` once a
-  minute while it is open. An app that quits meanwhile ends no update.
+- **Daily update (WM15)**: runs in the service while the app runs, in its window or in the
+  tray, On or Off. The app says whether it may: `setBlockListDaily` with blocking and
+  *Update the list daily* both on, sent when the app connects and when the block list
+  settings change, an import included. The service then looks at once, after a minute (at
+  sign-in the network may not be up yet) and every hour whether the last successful check is
+  24 h old; a failure is logged once per reason. All of it hangs on the pipe connection of
+  the app and nothing is stored: when the app quits, a running download is dropped, and
+  without the app the service asks no server. The next start of the app makes up for a missed
+  check. The request answers after an update that was due, so the page shows the result, and
+  otherwise asks `getBlockList` once a minute while it is open. An update the user asked for
+  is finished even if the app quits.
 - **Own block list (WM15)**: `settings.blockList.customSource` (omitted when unset) is an
   `https://` address or a file path. The app loads it with the user's rights (60 s, 32 MB,
   redirects on https only; files also as UTF-16; anything but text is refused) and sends

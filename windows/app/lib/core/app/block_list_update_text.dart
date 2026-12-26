@@ -23,7 +23,7 @@ abstract final class BlockListUpdateText {
 
   static String daily({required bool isFile}) => isFile
       ? 'Not for a file — it is read again only when you ask'
-      : 'In the background while blocking is on';
+      : 'While Wayfork runs and blocking is on';
 
   static const source =
       'Your own can be a domain list, a hosts file or an AdBlock list';
