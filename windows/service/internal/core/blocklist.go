@@ -225,8 +225,8 @@ type CustomBlockList struct {
 }
 
 // BlockListUpdateResult answers `updateBlockList`, `setCustomBlockList` and
-// `setBlockListDaily`. On failure
-// Error says why and Status still describes the list that stays in use.
+// `setBlockListDaily`. On failure Error says why and Status still describes the list that
+// stays in use.
 type BlockListUpdateResult struct {
 	Changed bool            `json:"changed"`
 	Error   string          `json:"error,omitempty"`
