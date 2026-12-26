@@ -669,6 +669,17 @@ strings and states, Windows chrome). Deltas, if any, go to
 - [x] App (Flutter): the *Blocking* section per W14, the *Blocked* Probe result per W13
       (2026-09-16: the section; the Probe result waits for the tester, as on macOS).
 - [ ] PC run: same check as M14.
+- [x] Service (Go): `getBlockList`, `updateBlockList` and `setCustomBlockList`; download,
+      checks, compile and swap of the list in `run\`; tests (2026-12-25: `BlockLists`,
+      `ParseCustomBlockList`).
+- [x] Service (Go): the daily update while the app is connected, switched with
+      `setBlockListDaily`, for the standard list and an own `https://` address (2026-12-26:
+      `BlockLists.SetDaily`, `fetchAddress`).
+- [x] App (Flutter): *Update the list daily*, *List to use* (standard, an `https://`
+      address or a file) and *Update now* in the *Blocking* section (2026-12-25:
+      `AppModelBlockList`, `BlockListSource`). Design in design/08-windows.md.
+- [ ] PC run: *Update now*, an own list by address and by file, back to the standard one,
+      the daily update from the tray, an MSI upgrade over an own list.
 
 ### WM16 — Can't reach (F19)
 

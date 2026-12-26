@@ -6,6 +6,19 @@ All notable changes to Wayfork are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Block list updates (Windows).** Settings › General › Blocking gains *Update now* and
+  *Update the list daily* (on by default while blocking is on). The service downloads the
+  list, checks and compiles it, and swaps it in without restarting `sing-box`; when any
+  step fails, the current list stays. The daily update runs in the background while Wayfork
+  is open, also in the tray and while Off.
+- **Your own block list (Windows).** *List to use* takes a domain list, a hosts file or an
+  AdBlock list from an `https://` address or a file in place of the standard one. Rules
+  that only a browser can apply are skipped; the list's own exceptions (`@@||site^`) are
+  kept. An address is updated daily like the standard list; a file is read again only
+  on request.
+
 ## [0.15.0] — 2026-12-25
 
 ### Added
