@@ -3,13 +3,9 @@ $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 & "$PSScriptRoot\release-real.ps1" -Arch both
 if ($LASTEXITCODE) { exit 1 }
-# The version before, to install over.
-git -C $root fetch origin feat/blocklist-updates --depth 30
-$old = Join-Path (Split-Path $root) 'old'
-git -C $root worktree add --detach $old 7cf9f80
-Push-Location "$old\windows\app"; flutter pub get | Out-Null; Pop-Location
-& "$old\scripts\release-windows.ps1" -Arch both
-if ($LASTEXITCODE) { exit 1 }
+# The developer's published 0.15.0, the same file a user downloads.
+$old = "$env:TEMP\Wayfork-0.15.0.exe"
+Invoke-WebRequest 'https://github.com/fosteev/Wayfork/releases/download/v0.15.0/Wayfork-0.15.0.exe' -OutFile $old
 Push-Location "$root\windows\service"; go build -o "$root\pipecall.exe" ./cmd/pipecall; Pop-Location
-& "$PSScriptRoot\smoke.ps1" -New (Get-Item "$root\build\release-windows\*.exe").FullName -Old (Get-Item "$old\build\release-windows\*.exe").FullName -Call "$root\pipecall.exe" -Root $root
+& "$PSScriptRoot\switch.ps1" -New (Get-Item "$root\build\release-windows\*.exe").FullName -Old $old -Call "$root\pipecall.exe" -Root $root
 exit 0
