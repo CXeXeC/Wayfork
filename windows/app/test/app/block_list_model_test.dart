@@ -83,6 +83,19 @@ void main() {
     expect(harness.model.blockListUpdateError, isNull);
   });
 
+  test('an update of the service in the background ends the message', () async {
+    // At sign-in the network was not up yet.
+    final harness = await started(blocking(), list());
+    harness.service.blockListDailyError = 'download failed';
+    await harness.model.syncBlockList();
+    await harness.model.refreshBlockList();
+    expect(harness.model.blockListUpdateError, 'download failed');
+
+    harness.service.blockList = list(checkedAt: '2026-12-26T07:01:00Z');
+    await harness.model.refreshBlockList();
+    expect(harness.model.blockListUpdateError, isNull);
+  });
+
   test('a failed update is shown and the list stays', () async {
     final harness = await started(blocking(autoUpdate: false), list());
     harness.service.blockListError = 'download failed';

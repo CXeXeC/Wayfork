@@ -14,9 +14,9 @@ import (
 var adblockRule = regexp.MustCompile(`^(@@)?(\|\|?)([^/^|$*:]+)\^\|?(\$important)?$`)
 
 // ParseCustomBlockList reads a list of the user's choice (F18; docs/design/08-windows.md,
-// "Own block list"). The format is recognised line by line: plain domains (`example.com`, `*.example.com`), hosts files
-// (`0.0.0.0 example.com`) and AdBlock rules for whole hosts (`||example.com^`). Everything
-// else is counted as skipped.
+// "Own block list"). The format is recognised line by line: plain domains (`example.com`,
+// `*.example.com`), hosts files (`0.0.0.0 example.com`) and AdBlock rules for whole hosts
+// (`||example.com^`). Everything else is counted as skipped.
 func ParseCustomBlockList(text string) (ParsedBlockList, error) {
 	var list ParsedBlockList
 	if len(text) > MaxBlockListBytes {

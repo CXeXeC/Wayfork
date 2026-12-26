@@ -35,6 +35,10 @@ extension AppModelBlockList on AppModel {
     if (!_client.isConnected) return;
     try {
       final info = await _client.getBlockList();
+      // The service has succeeded since: an earlier failure is over.
+      if (info.checkedAt != _serviceBlockList?.checkedAt) {
+        _blockListError = null;
+      }
       _serviceBlockList = info.isAvailable ? info : null;
       _changed();
     } on Object catch (error) {
