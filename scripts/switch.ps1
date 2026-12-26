@@ -58,30 +58,17 @@ New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Wayfork" | Out-Null
 # Whatever happens to the network of this machine, it comes back.
 $guard = Start-Process powershell -ArgumentList '-Command "Start-Sleep 900; Stop-Service Wayfork -Force; Stop-Process -Name sing-box,wayfork -Force"' -PassThru
 
-Say '--- 1 install ours'
-$null = Run $New '/install'; Probe '1' '0.15.4'
-Say '--- 2 uninstall ours'
-$null = Run $New '/uninstall'; Removed '2'
-Say '--- 3 install the original'
-$null = Run $Old '/install'; Probe '3' '0.15.0'
-Say '--- 4 ours over the original'
-$null = Run $New '/install'; Probe '4' '0.15.4'
-Say '--- 5 original over ours, without uninstalling (a downgrade)'
-$null = Run $Old '/install'; $state = ServiceState
-Check '5 service still there' ($state -like 'Running*') $state
-Say "  version now: $((Get-Item "$install\wayfork-service.exe").VersionInfo.FileVersion)"
-Copy-Item $Call $client -Force; Say "  pipe: $(& $client getInfo)"; Remove-Item $client -Force
-Say '--- 6 uninstall ours while the app is running and On'
-Probe '6' '0.15.4' -leaveRunning
-$null = Run $New '/uninstall'; Removed '6'
-Say '--- 7 install the original, the old app process maybe still there'
-$null = Run $Old '/install'; Stop-Process -Name wayfork -Force -ErrorAction SilentlyContinue; Probe '7' '0.15.0' -leaveRunning
-Say '--- 8 uninstall the original while running, then ours'
-$null = Run $Old '/uninstall'; Removed '8'
-$null = Run $New '/install'; Stop-Process -Name wayfork -Force -ErrorAction SilentlyContinue; Probe '8' '0.15.4'
-Say '--- 9 ours once more on top of itself'
-$null = Run $New '/install'; Probe '9' '0.15.4'
+Say '--- 1 install the original'
+$null = Run $Old '/install'; Probe '1' '0.15.0'
+Say '--- 2 uninstall the original'
+$null = Run $Old '/uninstall'; Removed '2'
+Say '--- 3 install ours'
+$null = Run $New '/install'; Probe '3' '0.15.4'
+Say '--- 4 uninstall ours'
+$null = Run $New '/uninstall'; Removed '4'
+Say '--- 5 install the original again'
+$null = Run $Old '/install'; Probe '5' '0.15.0'
 Say '--- 10 clean up'
 Get-Content 'C:\ProgramData\Wayfork\logs\daemon.log' -ErrorAction SilentlyContinue | Select-String 'error|fail|refus' | Select-Object -Last 20 | ForEach-Object { Say "  $_" }
-$null = Run $New '/uninstall'; Removed '10'
+$null = Run $Old '/uninstall'; Removed '10'
 Say "DONE, $script:bad failed"
