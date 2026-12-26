@@ -29,47 +29,70 @@ function WaitFor([scriptblock]$what, $seconds = 130) {
     while ((Get-Date) -lt $end) { if (& $what) { return $true }; Start-Sleep -Milliseconds 500 }
     return $false
 }
+# A client that stays connected, as the app does, and has switched the daily update on
+# (and, if asked, off again). Returns once the service has answered.
+function Start-Client([switch]$offAgain) {
+    [IO.File]::WriteAllText("$env:TEMP\on.json", '{"enabled":true}')
+    [IO.File]::WriteAllText("$env:TEMP\off.json", '{"enabled":false}')
+    $list = "-hold setBlockListDaily @$env:TEMP\on.json"; $answers = 1
+    if ($offAgain) { $list += " setBlockListDaily @$env:TEMP\off.json"; $answers = 2 }
+    $script:said = "$env:TEMP\client-$([guid]::NewGuid()).txt"
+    $p = Start-Process $client -ArgumentList $list -PassThru -NoNewWindow -RedirectStandardOutput $script:said
+    $null = WaitFor { @(Get-Content $script:said -ErrorAction SilentlyContinue).Count -ge $answers } 90
+    return $p
+}
+function Aged { (Get-Content "$run\block-ads.json" -Raw) -match '2026-12-20T00:00:00' }
 function Installer($path, $arguments) {
     $p = Start-Process $path -ArgumentList $arguments -PassThru -Wait
     return $p.ExitCode
 }
 $web = 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt'
 
-Say '--- 1 install 0.15.1, own web list in it'
+Say '--- 1 install 0.15.2, own web list in it, daily update on'
 $code = Installer $Old '/quiet /norestart'
-Check 'install 0.15.1' ($code -eq 0 -and (Get-Service Wayfork).Status -eq 'Running') "exit $code"
+Check 'install 0.15.2' ($code -eq 0 -and (Get-Service Wayfork).Status -eq 'Running') "exit $code"
 Copy-Item $Call $client
 $r = Ask 'setCustomBlockList' @{ source = $web; text = "one.example.com`ntwo.example.com" }
-Check 'own list set in 0.15.1' ($r.changed -and $r.status.entries -eq 2) ($r | ConvertTo-Json -Compress)
+Check 'own list set in 0.15.2' ($r.changed -and $r.status.entries -eq 2) ($r | ConvertTo-Json -Compress)
+$null = Ask 'setBlockListDaily' @{ enabled = $true }
+Check '0.15.2 left its marker' (Test-Path "$run\block-ads.daily") ''
 
-Say '--- 2 install 0.15.2 over it'
+Say '--- 2 install 0.15.3 over it'
 $code = Installer $New '/quiet /norestart'
-Check 'install 0.15.2 over 0.15.1' ($code -eq 0 -and (Get-Service Wayfork).Status -eq 'Running') "exit $code"
+Check 'install 0.15.3 over 0.15.2' ($code -eq 0 -and (Get-Service Wayfork).Status -eq 'Running') "exit $code"
 if (-not (Test-Path $client)) { Copy-Item $Call $client }
 $i = Ask 'getInfo'
-Check 'version' ($i.version -eq '0.15.2') $i.version
+Check 'version' ($i.version -eq '0.15.3') $i.version
 $r = Ask 'getBlockList'
 Check 'own list survived the upgrade' ($r.source -eq $web -and $r.entries -eq 2) ($r | ConvertTo-Json -Compress)
-Check 'daily update off until the app says so' (-not (Test-Path "$run\block-ads.daily")) ''
 
-Say '--- 3 own web list in the background, no client'
-$r = Ask 'setBlockListDaily' @{ enabled = $true }
-Check 'fresh list is left alone' (-not $r.changed -and -not $r.error -and (Test-Path "$run\block-ads.daily")) ($r | ConvertTo-Json -Compress)
-Stop-Service Wayfork; Age; $t = Get-Date; Start-Service Wayfork
-$ok = WaitFor { (Sidecar).entries -gt 50000 }
-Check 'service start updates the own list by itself' ($ok -and (Sidecar).source -eq $web) "$((Sidecar).entries) entries after $([int]((Get-Date) - $t).TotalSeconds) s"
+Say '--- 3 the service alone, as after a reboot without the app'
+Stop-Service Wayfork; Age; Start-Service Wayfork; Start-Sleep 90
+Check 'service alone updates nothing' ((Aged) -and (Sidecar).entries -eq 2) "$((Sidecar).checkedAt), $((Sidecar).entries) entries"
 
-Say '--- 4 standard list'
-$r = Ask 'updateBlockList'
+Say '--- 4 own web list while a client is connected, Wayfork Off'
+$app = Start-Client
+Check 'due at the start: updated at once' ((Sidecar).entries -gt 50000 -and (Sidecar).source -eq $web) (Get-Content $said)
+Age; $t = Get-Date
+$ok = WaitFor { -not (Aged) } 90
+Check 'updated again in the background' ($ok -and -not $app.HasExited) "after $([int]((Get-Date) - $t).TotalSeconds) s"
+$app | Stop-Process -Force
+$app = Start-Client; Age; $app | Stop-Process -Force; Start-Sleep 90
+Check 'client gone: no update any more' (Aged) "$((Sidecar).checkedAt)"
+
+Say '--- 5 standard list, switch off'
+foreach ($try in 1..3) { $r = Ask 'updateBlockList'; if (-not $r.error) { break }; Say "  again: $($r.error)"; Start-Sleep 20 }
 Check 'back to standard, by hand' ($r.status.entries -gt 60000 -and -not $r.status.source -and -not $r.error) ($r | ConvertTo-Json -Compress)
-Stop-Service Wayfork; Age '202001010000'; Start-Service Wayfork
-$ok = WaitFor { (Sidecar).version -gt '202612010000' -and (Sidecar).entries -gt 60000 }
-Check 'service start updates the standard list by itself' $ok "$((Sidecar).version)"
-
-Say '--- 5 switch off'
-$r = Ask 'setBlockListDaily' @{ enabled = $false }
-Stop-Service Wayfork; Age; Start-Service Wayfork; Start-Sleep 80
-Check 'no update while switched off' ((Sidecar).checkedAt.ToString() -match '2026.*20|12/20/2026') "$((Sidecar).checkedAt)"
+Age '202001010000'
+$app = Start-Client
+Check 'standard list updated at once' ((Sidecar).version -gt '202612010000' -and (Sidecar).entries -gt 60000) (Get-Content $said)
+Age '202001010000'
+$ok = WaitFor { (Sidecar).version -gt '202612010000' } 90
+Check 'standard list updated in the background' $ok "$((Sidecar).version)"
+$app | Stop-Process -Force
+$app = Start-Client -offAgain; Age; Start-Sleep 90
+Check 'no update while switched off' ((Aged) -and -not $app.HasExited) "$((Sidecar).checkedAt)"
+$app | Stop-Process -Force
 
 Say '--- 6 no internet'
 $hosts = 'C:\Windows\System32\drivers\etc\hosts'; $before = Get-Content $hosts -Raw
@@ -99,7 +122,7 @@ $jobs += Start-Job { & $args[0] 'setBlockListDaily' '{\"enabled\":true}' } -Argu
 $out = $jobs | Wait-Job -Timeout 120 | Receive-Job
 $out | ForEach-Object { Say "  $_" }
 Check 'parallel updates and Turn Off' (($out -join '') -notmatch '"error"' -and (Sidecar).entries -gt 60000) "$((Sidecar).version)"
-Check 'no working files left' (@(Get-ChildItem $run -Filter 'block-ads.*').Count -eq 3) ((Get-ChildItem $run -Filter 'block-ads.*').Name -join ', ')
+Check 'no working files left' (@(Get-ChildItem $run -Filter 'block-ads.*' | Where-Object Name -ne 'block-ads.daily').Count -eq 2) ((Get-ChildItem $run -Filter 'block-ads.*').Name -join ', ')
 
 Say '--- 9 sing-box takes a new list without a restart'
 $config = @{
@@ -122,7 +145,6 @@ Check 'same sing-box process' (-not $sb.HasExited) $sb.Id
 $sb | Stop-Process -Force; Get-Content "$env:TEMP\sb.log" | Select-String -Pattern 'rule|error|reload' | Select-Object -Last 8 | ForEach-Object { Say "  $_" }
 
 Say '--- 10 the real app tells the service'
-$null = Ask 'setBlockListDaily' @{ enabled = $false }
 $null = Ask 'updateBlockList'
 $store = (Get-Content "$Root\fixtures\singbox\block-list\input.json" -Raw | ConvertFrom-Json).store
 $store.tunnels = @(); $store.PSObject.Properties.Remove('defaultTunnelID')
@@ -134,9 +156,9 @@ New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Wayfork" | Out-Null
 Age '202001010000'
 $n = @(Get-Content 'C:\ProgramData\Wayfork\logs\daemon.log').Count
 # Whatever happens to the network of this machine, it comes back.
-$guard = Start-Process powershell -ArgumentList '-Command "Start-Sleep 150; Stop-Service Wayfork -Force; Stop-Process -Name sing-box,wayfork -Force"' -PassThru
+$guard = Start-Process powershell -ArgumentList '-Command "Start-Sleep 480; Stop-Service Wayfork -Force; Stop-Process -Name sing-box,wayfork -Force"' -PassThru
 $app = Start-Process "$install\wayfork.exe" -PassThru
-$ok = WaitFor { (Test-Path "$run\block-ads.daily") -and (Sidecar).version -gt '202612010000' } 60
+$ok = WaitFor { (Sidecar).version -gt '202612010000' } 60
 Check 'app start switches the daily update on, which runs' $ok "$((Sidecar).version), app alive $(-not $app.HasExited)"
 $ok = WaitFor { (Ask 'getStatus').engine.running -or (Get-Process sing-box -ErrorAction SilentlyContinue) } 40
 Start-Sleep 8
@@ -150,13 +172,28 @@ if (Get-Process sing-box -ErrorAction SilentlyContinue) {
     $r = Ask 'setBlockListDaily' @{ enabled = $true }
     Check 'own web list while Wayfork is On' (-not $r.error -and $r.status.entries -gt 50000) ($r | ConvertTo-Json -Compress)
 }
-# The app is still open (or in the tray) and the service works on its own beside it.
+# Closing hides the window to the tray; the daily update goes on from there.
+Add-Type 'using System; using System.Runtime.InteropServices; public class Win { [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l); }'
 $null = Ask 'updateBlockList'
-Stop-Process -Name wayfork -Force -ErrorAction SilentlyContinue
+function StartApp {
+    $script:app = Start-Process "$install\wayfork.exe" -PassThru
+    Start-Sleep 12
+}
+Stop-Process -Name wayfork -Force -ErrorAction SilentlyContinue; Start-Sleep 2
+StartApp
+$window = [Win]::FindWindow([NullString]::Value, 'Wayfork'); $before = [Win]::IsWindowVisible($window)
+$null = [Win]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep 3
+$after = [Win]::IsWindowVisible($window)
+Age '202001010000'
+$ok = WaitFor { (Sidecar).version -gt '202612010000' } 90
+Check 'app in the tray: updated in the background' ($ok -and $before -and -not $after -and -not $app.HasExited) "window $window visible $before, then $after, app alive $(-not $app.HasExited), $((Sidecar).version)"
+Stop-Process -Name wayfork -Force; Start-Sleep 2
+StartApp
+Age; Stop-Process -Name wayfork -Force; Start-Sleep 90
+Check 'app gone: no update any more' (Aged) "$((Sidecar).checkedAt), sing-box runs: $([bool](Get-Process sing-box -ErrorAction SilentlyContinue))"
 Say "service log since the app start:"
-Get-Content 'C:\ProgramData\Wayfork\logs\daemon.log' | Select-Object -Skip $n | Select-Object -First 40 | ForEach-Object { Say "  $_" }
+Get-Content 'C:\ProgramData\Wayfork\logs\daemon.log' | Select-Object -Skip $n | Select-Object -First 70 | ForEach-Object { Say "  $_" }
 $null = Ask 'stop'
-Check 'the switch outlives the app' (Test-Path "$run\block-ads.daily") ''
 $guard | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-Content "$env:LOCALAPPDATA\Wayfork\logs\*.log" -ErrorAction SilentlyContinue | Select-String 'block list|error|daily' | Select-Object -Last 15 | ForEach-Object { Say "  app: $_" }
 

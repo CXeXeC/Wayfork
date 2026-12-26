@@ -4,9 +4,9 @@ $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 & "$PSScriptRoot\release-real.ps1" -Arch both
 if ($LASTEXITCODE) { exit 1 }
 # The version before, to install over.
-git -C $root fetch origin feat/blocklist-updates --depth 20
+git -C $root fetch origin feat/blocklist-updates --depth 30
 $old = Join-Path (Split-Path $root) 'old'
-git -C $root worktree add --detach $old 5404014
+git -C $root worktree add --detach $old 695fc9f
 Push-Location "$old\windows\app"; flutter pub get | Out-Null; Pop-Location
 & "$old\scripts\release-windows.ps1" -Arch both
 if ($LASTEXITCODE) { exit 1 }
