@@ -6,7 +6,7 @@ if ($LASTEXITCODE) { exit 1 }
 # The version before, to install over.
 git -C $root fetch origin feat/blocklist-updates --depth 30
 $old = Join-Path (Split-Path $root) 'old'
-git -C $root worktree add --detach $old 695fc9f
+git -C $root worktree add --detach $old 7cf9f80
 Push-Location "$old\windows\app"; flutter pub get | Out-Null; Pop-Location
 & "$old\scripts\release-windows.ps1" -Arch both
 if ($LASTEXITCODE) { exit 1 }

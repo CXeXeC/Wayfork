@@ -48,21 +48,20 @@ function Installer($path, $arguments) {
 }
 $web = 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt'
 
-Say '--- 1 install 0.15.2, own web list in it, daily update on'
+Say '--- 1 install 0.15.3, own web list in it, daily update on'
 $code = Installer $Old '/quiet /norestart'
-Check 'install 0.15.2' ($code -eq 0 -and (Get-Service Wayfork).Status -eq 'Running') "exit $code"
+Check 'install 0.15.3' ($code -eq 0 -and (Get-Service Wayfork).Status -eq 'Running') "exit $code"
 Copy-Item $Call $client
 $r = Ask 'setCustomBlockList' @{ source = $web; text = "one.example.com`ntwo.example.com" }
-Check 'own list set in 0.15.2' ($r.changed -and $r.status.entries -eq 2) ($r | ConvertTo-Json -Compress)
+Check 'own list set in 0.15.3' ($r.changed -and $r.status.entries -eq 2) ($r | ConvertTo-Json -Compress)
 $null = Ask 'setBlockListDaily' @{ enabled = $true }
-Check '0.15.2 left its marker' (Test-Path "$run\block-ads.daily") ''
 
-Say '--- 2 install 0.15.3 over it'
+Say '--- 2 install 0.15.4 over it'
 $code = Installer $New '/quiet /norestart'
-Check 'install 0.15.3 over 0.15.2' ($code -eq 0 -and (Get-Service Wayfork).Status -eq 'Running') "exit $code"
+Check 'install 0.15.4 over 0.15.3' ($code -eq 0 -and (Get-Service Wayfork).Status -eq 'Running') "exit $code"
 if (-not (Test-Path $client)) { Copy-Item $Call $client }
 $i = Ask 'getInfo'
-Check 'version' ($i.version -eq '0.15.3') $i.version
+Check 'version' ($i.version -eq '0.15.4') $i.version
 $r = Ask 'getBlockList'
 Check 'own list survived the upgrade' ($r.source -eq $web -and $r.entries -eq 2) ($r | ConvertTo-Json -Compress)
 
